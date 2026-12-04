@@ -1,33 +1,33 @@
 @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Inter:wght@400;500;600&display=swap');
 
 :root {
-  --bg-canvas: #F8FAFC;
-  --bg-surface: #FFFFFF;
-  --bg-subtle: #F1F5F9;
-  --bg-hover: #E2E8F0;
-  --border-default: #E2E8F0;
-  --border-strong: #CBD5E1;
-  --text-primary: #0F172A;
-  --text-secondary: #475569;
-  --text-muted: #526074;
-  --accent-primary: #4F46E5;
-  --accent-primary-hover: #4338CA;
-  --accent-primary-soft: #EEF2FF;
-  --accent-primary-border: #C7D2FE;
-  --accent-cobalt: #2563EB;
-  --accent-cobalt-soft: #EFF6FF;
-  --status-success: #166534;
-  --status-success-soft: #DCFCE7;
-  --status-success-border: #BBF7D0;
-  --status-warning: #92400E;
-  --status-warning-soft: #FEF3C7;
-  --status-warning-border: #FDE68A;
-  --status-danger: #B91C1C;
-  --status-danger-soft: #FEE2E2;
-  --status-danger-border: #FECACA;
-  --text-on-primary: #FFFFFF;
-  --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.05);
-  --shadow-modal: 0 12px 28px -4px rgba(0, 0, 0, 0.10);
+  --bg-canvas: #EBE8E1;
+  --bg-surface: #F5F3EE;
+  --bg-subtle: #E2DFD7;
+  --bg-hover: #D7D3CA;
+  --border-default: #D6D2C9;
+  --border-strong: #C3BEB3;
+  --text-primary: #22262E;
+  --text-secondary: #4C525E;
+  --text-muted: #525866;
+  --accent-primary: #4A5D8F;
+  --accent-primary-hover: #3D4E7B;
+  --accent-primary-soft: #E1E5F0;
+  --accent-primary-border: #C2CAE0;
+  --accent-cobalt: #3D5D88;
+  --accent-cobalt-soft: #E0E8F2;
+  --status-success: #2D6A4F;
+  --status-success-soft: #DCEBE2;
+  --status-success-border: #B7D7C5;
+  --status-warning: #8B5A2B;
+  --status-warning-soft: #F2E7DA;
+  --status-warning-border: #DFCAAE;
+  --status-danger: #9E3E3E;
+  --status-danger-soft: #F3E0E0;
+  --status-danger-border: #E0BCBC;
+  --text-on-primary: #F7F6F2;
+  --shadow-card: 0 2px 8px rgba(34, 38, 46, 0.04);
+  --shadow-modal: 0 12px 28px -4px rgba(34, 38, 46, 0.10);
   --font-ui: 'Inter', 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
   --font-arabic: 'IBM Plex Sans Arabic', 'Inter', serif;
   --radius-sm: 8px;
@@ -191,7 +191,7 @@ input:focus-visible {
 
 .danger-button:hover:not(:disabled),
 .exit-confirm-button:hover:not(:disabled) {
-  background: #fecaca;
+  background: #E8CBCB;
 }
 
 .small-button {
@@ -510,7 +510,7 @@ input:focus-visible {
 
 .auth-card input:focus {
   border-color: var(--accent-primary);
-  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.14);
+  box-shadow: 0 0 0 3px rgba(74, 93, 143, 0.16);
 }
 
 .auth-error {
@@ -906,7 +906,7 @@ input:focus-visible {
 
 .progress-panel.highlighted {
   border-color: var(--accent-primary);
-  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12);
+  box-shadow: 0 0 0 3px rgba(74, 93, 143, 0.14);
 }
 
 .panel-header {
