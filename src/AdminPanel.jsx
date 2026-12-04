@@ -1,5 +1,20 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, BookOpen, Check, ChevronRight, CircleHelp, Eye, History, LoaderCircle, RotateCcw, Search, ShieldCheck, Target, Trophy, Users, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  BookOpen,
+  Check,
+  ChevronRight,
+  CircleHelp,
+  Eye,
+  LoaderCircle,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+  Target,
+  Trophy,
+  Users,
+  X,
+} from 'lucide-react';
 import { questions as allQuestions } from './data';
 import { isAnswered } from './quiz';
 import { loadAdminParticipants } from './storage';
@@ -169,16 +184,24 @@ export default function AdminPanel({ onBack }) {
 
     return (
       <div className="admin-page">
+        <div>
+          <button type="button" className="back-button" onClick={() => setSelectedId(null)}>
+            <ArrowLeft size={16} /> Kembali ke daftar peserta
+          </button>
+        </div>
+
         <div className="admin-heading">
           <div>
-            <button className="back-button" onClick={() => setSelectedId(null)}>
-              <ArrowLeft size={16} /> Kembali ke daftar peserta
-            </button>
-            <p className="eyebrow" style={{ marginTop: 14 }}><Users size={14} /> DETAIL PESERTA</p>
+            <p className="eyebrow">
+              <Users size={14} /> DETAIL PESERTA
+            </p>
             <h1>{selectedParticipant.name}</h1>
-            <p>{selectedParticipant.email} · {sessions.length} sesi selesai · Rata-rata {totalAnswered ? `${pct(totalCorrect, totalAnswered)}%` : '—'}</p>
+            <p>
+              {selectedParticipant.email} · {sessions.length} sesi selesai · Rata-rata{' '}
+              {totalAnswered ? `${pct(totalCorrect, totalAnswered)}%` : '—'}
+            </p>
           </div>
-          <button className="secondary-button" onClick={fetchParticipants} disabled={loading}>
+          <button type="button" className="secondary-button" onClick={fetchParticipants} disabled={loading}>
             <RotateCcw size={15} /> Muat ulang
           </button>
         </div>
@@ -198,12 +221,16 @@ export default function AdminPanel({ onBack }) {
                   const isActive = activeAttempt?.key === attempt.key;
                   return (
                     <button
+                      type="button"
                       key={attempt.key}
                       className={`admin-attempt-card ${isActive ? 'active' : ''}`}
-                      onClick={() => { setActiveAttemptKey(attempt.key); setQuestionFilter('all'); }}
+                      onClick={() => {
+                        setActiveAttemptKey(attempt.key);
+                        setQuestionFilter('all');
+                      }}
                     >
                       <div className="admin-attempt-top">
-                        <span className={`status-badge ${attempt.kind === 'draft' ? 'status-draft' : ''}`}>
+                        <span className={`pill-badge ${attempt.kind === 'draft' ? '' : 'tone-success'}`}>
                           {attempt.kind === 'draft' ? 'Sedang dikerjakan' : 'Selesai'}
                         </span>
                         <span className="admin-attempt-score">
@@ -216,7 +243,11 @@ export default function AdminPanel({ onBack }) {
                       <small>
                         {attempt.kind === 'draft'
                           ? `${attempt.correct} benar dari ${attempt.answeredCount} dijawab`
-                          : `${attempt.correct}/${attempt.total} benar · ${new Date(attempt.date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}`}
+                          : `${attempt.correct}/${attempt.total} benar · ${new Date(attempt.date).toLocaleDateString('id-ID', {
+                              day: 'numeric',
+                              month: 'short',
+                              year: 'numeric',
+                            })}`}
                       </small>
                     </button>
                   );
@@ -228,9 +259,7 @@ export default function AdminPanel({ onBack }) {
               <section className="admin-questions-panel">
                 <div className="admin-questions-header">
                   <div>
-                    <p className="eyebrow">
-                      {activeAttempt.kind === 'draft' ? 'PROGRES BERLANGSUNG' : 'SESI SELESAI'}
-                    </p>
+                    <p className="eyebrow">{activeAttempt.kind === 'draft' ? 'PROGRES BERLANGSUNG' : 'SESI SELESAI'}</p>
                     <h2>{activeAttempt.topic}</h2>
                     <p className="muted">
                       {activeAttempt.correct} benar dari {activeAttempt.total} soal
@@ -238,17 +267,33 @@ export default function AdminPanel({ onBack }) {
                     </p>
                   </div>
                   <div className="admin-filter-pills">
-                    <button className={questionFilter === 'all' ? 'active' : ''} onClick={() => setQuestionFilter('all')}>
+                    <button
+                      type="button"
+                      className={questionFilter === 'all' ? 'active' : ''}
+                      onClick={() => setQuestionFilter('all')}
+                    >
                       Semua ({activeAttempt.rows.length})
                     </button>
-                    <button className={questionFilter === 'correct' ? 'active' : ''} onClick={() => setQuestionFilter('correct')}>
+                    <button
+                      type="button"
+                      className={questionFilter === 'correct' ? 'active' : ''}
+                      onClick={() => setQuestionFilter('correct')}
+                    >
                       Benar ({activeAttempt.rows.filter((r) => r.status === 'correct').length})
                     </button>
-                    <button className={questionFilter === 'wrong' ? 'active' : ''} onClick={() => setQuestionFilter('wrong')}>
+                    <button
+                      type="button"
+                      className={questionFilter === 'wrong' ? 'active' : ''}
+                      onClick={() => setQuestionFilter('wrong')}
+                    >
                       Salah ({activeAttempt.rows.filter((r) => r.status === 'wrong').length})
                     </button>
                     {activeAttempt.kind === 'draft' && (
-                      <button className={questionFilter === 'unanswered' ? 'active' : ''} onClick={() => setQuestionFilter('unanswered')}>
+                      <button
+                        type="button"
+                        className={questionFilter === 'unanswered' ? 'active' : ''}
+                        onClick={() => setQuestionFilter('unanswered')}
+                      >
                         Belum ({activeAttempt.rows.filter((r) => r.status === 'unanswered').length})
                       </button>
                     )}
@@ -256,10 +301,11 @@ export default function AdminPanel({ onBack }) {
                 </div>
 
                 {!activeAttempt.hasDetails && (
-                  <div className="note-box" style={{ marginTop: 0, marginBottom: 16 }}>
+                  <div className="note-box">
                     <CircleHelp size={18} />
                     <p>
-                      <b>Sesi versi lama</b><br />
+                      <b>Sesi versi lama</b>
+                      <br />
                       Sesi ini diselesaikan sebelum pencatatan jawaban per soal diaktifkan, sehingga hanya daftar soal yang salah yang tersedia.
                     </p>
                   </div>
@@ -279,7 +325,7 @@ export default function AdminPanel({ onBack }) {
                         return (
                           <article key={`${row.id}-${row.number}`} className="admin-question-card">
                             <div className="admin-question-meta">
-                              <span className="pill">Soal #{row.number}</span>
+                              <span className="pill-badge">Soal #{row.number}</span>
                               <span className="chapter">ID: {row.id}</span>
                             </div>
                             <p className="muted">Data soal tidak ditemukan di bank soal saat ini.</p>
@@ -290,13 +336,27 @@ export default function AdminPanel({ onBack }) {
                       return (
                         <article key={`${row.id}-${row.number}`} className={`admin-question-card ${row.status}`}>
                           <div className="admin-question-meta">
-                            <span className="pill">#{row.number} · {q.title}</span>
-                            <span className={`status-badge ${row.status === 'correct' ? '' : row.status === 'wrong' ? 'status-wrong' : 'status-draft'}`}>
+                            <span className="pill-badge">
+                              #{row.number} · {q.title}
+                            </span>
+                            <span
+                              className={`pill-badge ${
+                                row.status === 'correct'
+                                  ? 'tone-success'
+                                  : row.status === 'wrong'
+                                  ? 'tone-danger'
+                                  : 'tone-neutral'
+                              }`}
+                            >
                               {row.status === 'correct' ? 'Benar' : row.status === 'wrong' ? 'Salah' : 'Belum dijawab'}
                             </span>
                           </div>
                           <h3>{q.prompt}</h3>
-                          {q.arabic && <div className="arabic-question admin-arabic" dir="rtl">{q.arabic}</div>}
+                          {q.arabic && (
+                            <div className="arabic-question admin-arabic" dir="rtl">
+                              {q.arabic}
+                            </div>
+                          )}
                           <div className="admin-options">
                             {q.options.map((opt, idx) => {
                               const isChosen = row.selected === idx;
@@ -306,19 +366,29 @@ export default function AdminPanel({ onBack }) {
                                 isAnswer ? 'is-answer' : '',
                                 isChosen && !isAnswer ? 'is-chosen-wrong' : '',
                                 isChosen && isAnswer ? 'is-chosen-correct' : '',
-                              ].filter(Boolean).join(' ');
+                              ]
+                                .filter(Boolean)
+                                .join(' ');
                               return (
                                 <div key={opt} className={cls}>
                                   <span className="option-letter">{String.fromCharCode(65 + idx)}</span>
                                   <span className="admin-option-text">{opt}</span>
                                   {isChosen && (
                                     <span className="admin-option-tag">
-                                      {isAnswer ? <><Check size={13} /> Jawaban peserta</> : <><X size={13} /> Pilihan peserta</>}
+                                      {isAnswer ? (
+                                        <>
+                                          <Check size={14} /> Jawaban peserta
+                                        </>
+                                      ) : (
+                                        <>
+                                          <X size={14} /> Pilihan peserta
+                                        </>
+                                      )}
                                     </span>
                                   )}
                                   {!isChosen && isAnswer && (
                                     <span className="admin-option-tag answer-tag">
-                                      <Check size={13} /> Kunci jawaban
+                                      <Check size={14} /> Kunci jawaban
                                     </span>
                                   )}
                                 </div>
@@ -342,45 +412,78 @@ export default function AdminPanel({ onBack }) {
     <div className="admin-page">
       <div className="admin-heading">
         <div>
-          <p className="eyebrow"><ShieldCheck size={14} /> PANEL SUPERADMIN</p>
+          <p className="eyebrow">
+            <ShieldCheck size={14} /> PANEL SUPERADMIN
+          </p>
           <h1>Ringkasan kelas.</h1>
           <p>Pantau peserta dan tinjau soal-soal yang dikerjakan beserta jawabannya.</p>
         </div>
         <div className="admin-heading-actions">
-          <button className="secondary-button" onClick={fetchParticipants} disabled={loading}>
+          <button type="button" className="secondary-button" onClick={fetchParticipants} disabled={loading}>
             {loading ? <LoaderCircle className="saving-spinner" size={15} /> : <RotateCcw size={15} />} Muat ulang
           </button>
-          <button className="secondary-button" onClick={onBack}><ArrowLeft size={15} /> Lihat ruang belajar</button>
+          <button type="button" className="secondary-button" onClick={onBack}>
+            <ArrowLeft size={15} /> Lihat ruang belajar
+          </button>
         </div>
       </div>
 
       <div className="admin-stats">
-        <div><Users /><strong>{stats.totalParticipants}</strong><span>Total peserta</span></div>
-        <div><Target /><strong>{stats.activeCount}</strong><span>Peserta aktif</span></div>
-        <div><Trophy /><strong>{stats.avgScore}</strong><span>Rata-rata nilai</span></div>
-        <div><BookOpen /><strong>{stats.totalSessions}</strong><span>Total sesi selesai</span></div>
+        <div className="admin-stat-card">
+          <div className="admin-stat-top">
+            <span>Total peserta</span>
+            <Users size={18} />
+          </div>
+          <strong>{stats.totalParticipants}</strong>
+        </div>
+        <div className="admin-stat-card accent">
+          <div className="admin-stat-top">
+            <span>Peserta aktif</span>
+            <Target size={18} />
+          </div>
+          <strong>{stats.activeCount}</strong>
+        </div>
+        <div className="admin-stat-card success">
+          <div className="admin-stat-top">
+            <span>Rata-rata nilai</span>
+            <Trophy size={18} />
+          </div>
+          <strong>{stats.avgScore}</strong>
+        </div>
+        <div className="admin-stat-card">
+          <div className="admin-stat-top">
+            <span>Total sesi selesai</span>
+            <BookOpen size={18} />
+          </div>
+          <strong>{stats.totalSessions}</strong>
+        </div>
       </div>
 
       {error && (
-        <div className="database-status database-status-error" role="alert" style={{ marginTop: 22 }}>
-          <CircleHelp size={18} aria-hidden="true" />
-          <div><b>Gagal memuat data</b><p>{error}</p></div>
+        <div className="database-status database-status-error" role="alert">
+          <div className="database-status-content">
+            <CircleHelp size={18} aria-hidden="true" />
+            <div>
+              <b>Gagal memuat data</b>
+              <p>{error}</p>
+            </div>
+          </div>
         </div>
       )}
 
-      <section className="admin-table">
+      <section className="admin-table-card">
         <div className="table-title">
           <div>
             <p className="eyebrow">PESERTA TERDAFTAR</p>
             <h2>Daftar peserta</h2>
           </div>
           <label className="admin-search">
-            <Search size={15} />
+            <Search size={16} />
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari nama atau email..."
+              placeholder="Cari nama atau email…"
               aria-label="Cari peserta"
             />
           </label>
@@ -417,29 +520,43 @@ export default function AdminPanel({ onBack }) {
                   const totalCorrect = sessions.reduce((s, item) => s + (item.correct || 0), 0);
                   const draftAnswered = drafts.reduce((s, d) => s + (d.answers?.filter(isAnswered).length || 0), 0);
                   const avg = totalQuestions ? pct(totalCorrect, totalQuestions) : null;
-                  const statusLabel = sessions.length > 0
-                    ? `${sessions.length} sesi selesai`
-                    : drafts.length > 0
-                    ? 'Sedang mengerjakan'
-                    : 'Belum mulai';
+                  const statusLabel =
+                    sessions.length > 0
+                      ? `${sessions.length} sesi selesai`
+                      : drafts.length > 0
+                      ? 'Sedang mengerjakan'
+                      : 'Belum mulai';
+                  const statusTone =
+                    sessions.length > 0 ? 'tone-success' : drafts.length > 0 ? '' : 'tone-neutral';
 
                   return (
                     <tr key={learner.id} className="admin-row-clickable" onClick={() => openParticipant(learner)}>
-                      <td><b>{learner.name}</b><small>{learner.email}</small></td>
                       <td>
-                        <span className={`status-badge ${sessions.length === 0 && drafts.length > 0 ? 'status-draft' : sessions.length === 0 ? 'status-idle' : ''}`}>
-                          {statusLabel}
-                        </span>
+                        <b>{learner.name}</b>
+                        <small>{learner.email}</small>
+                      </td>
+                      <td>
+                        <span className={`pill-badge ${statusTone}`}>{statusLabel}</span>
                       </td>
                       <td>
                         <b>{totalQuestions + draftAnswered} soal</b>
-                        <small>{drafts.length > 0 ? `${drafts.length} progres berlangsung` : sessions[0] ? `Terakhir: ${sessions[0].topic}` : 'Belum ada latihan'}</small>
+                        <small>
+                          {drafts.length > 0
+                            ? `${drafts.length} progres berlangsung`
+                            : sessions[0]
+                            ? `Terakhir: ${sessions[0].topic}`
+                            : 'Belum ada latihan'}
+                        </small>
                       </td>
                       <td>
                         {avg !== null ? (
                           <>
-                            <div className="table-progress"><span style={{ width: `${avg}%` }} /></div>
-                            <small>{avg}% ({totalCorrect}/{totalQuestions})</small>
+                            <div className="table-progress">
+                              <span style={{ width: `${avg}%` }} />
+                            </div>
+                            <small>
+                              {avg}% ({totalCorrect}/{totalQuestions})
+                            </small>
                           </>
                         ) : (
                           <b>—</b>
@@ -447,8 +564,12 @@ export default function AdminPanel({ onBack }) {
                       </td>
                       <td>
                         <button
+                          type="button"
                           className="secondary-button small-button"
-                          onClick={(e) => { e.stopPropagation(); openParticipant(learner); }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openParticipant(learner);
+                          }}
                         >
                           <Eye size={14} /> Lihat soal <ChevronRight size={14} />
                         </button>
