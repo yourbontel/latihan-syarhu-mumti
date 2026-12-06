@@ -1,19 +1,53 @@
 import pg from 'pg';
-import { randomUUID, randomBytes, createHash, scryptSync, timingSafeEqual } from 'node:crypto';
+import { randomUUID, randomBytes, createHash, scrypt, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
+
+const scryptAsync = promisify(scrypt);
 
 export const emptyProgress = () => ({ version: 1, sessions: [], wrongIds: [], drafts: [] });
 export const DEFAULT_DRIVE_QUIZ_URL = 'https://drive.google.com/uc?export=download&id=1e8EHq1JCkHtjoqqU30gcqiGKLCgLxCMf';
 const DRIVE_ID_RE = /^[a-zA-Z0-9_-]{10,80}$/;
+const RANGE_HEADER_RE = /^bytes=\d*-\d*(?:,\s*\d*-\d*)*$/i;
 const DRIVE_QUIZ_TTL_MS = 300000;
 const DRIVE_MISS_REFRESH_MS = 60000;
+const SESSION_PRUNE_INTERVAL_MS = 600000;
 const driveQuizCache = new Map();
 let pool, ready;
+let lastSessionPruneAt = 0;
+
 const hash = (s) => createHash('sha256').update(s).digest('hex');
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 const safeUser = ({ id, name, email, role }) => ({ id, name, email, role });
 
+export function normalizePgConnectionString(connectionString) {
+  if (!connectionString) return connectionString;
+  try {
+    const parsed = new URL(connectionString);
+    const sslMode = (parsed.searchParams.get('sslmode') || '').toLowerCase();
+    const useLibpqCompat = (parsed.searchParams.get('uselibpqcompat') || '').toLowerCase() === 'true';
+    if (!useLibpqCompat && ['prefer', 'require', 'verify-ca'].includes(sslMode)) {
+      parsed.searchParams.set('sslmode', 'verify-full');
+      return parsed.toString();
+    }
+  } catch {
+    return connectionString;
+  }
+  return connectionString;
+}
+
 function getDriveQuizUrl() {
   return (process.env.DRIVE_QUIZ_H25_26_URL || '').trim() || DEFAULT_DRIVE_QUIZ_URL;
+}
+
+function isAllowedOrigin(req) {
+  if (!req.headers.origin) return true;
+  const expectedHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+  if (!expectedHost) return false;
+  try {
+    return new URL(req.headers.origin).host === expectedHost;
+  } catch {
+    return false;
+  }
 }
 
 async function loadDriveQuizPayload(quizUrl, { force = false } = {}) {
@@ -30,15 +64,18 @@ async function loadDriveQuizPayload(quizUrl, { force = false } = {}) {
       signal: AbortSignal.timeout(15000),
     });
   } catch {
+    if (!force && cached) return cached;
     fail('Gagal menghubungi Google Drive untuk memuat soal.', 502);
   }
   if (!upstream.ok) {
+    if (!force && cached) return cached;
     fail('Gagal mengambil data soal dari Google Drive.', 502);
   }
   let parsed;
   try {
     parsed = JSON.parse(await upstream.text());
   } catch {
+    if (!force && cached) return cached;
     fail('Format JSON soal dari Google Drive tidak valid.', 502);
   }
   if (
@@ -50,6 +87,7 @@ async function loadDriveQuizPayload(quizUrl, { force = false } = {}) {
     parsed.questions.length === 0 ||
     parsed.questions.some((q) => !q || typeof q.id !== 'string' || typeof q.topic !== 'string')
   ) {
+    if (!force && cached) return cached;
     fail('Struktur data soal dari Google Drive tidak valid.', 502);
   }
   const audioIds = new Set();
@@ -72,10 +110,23 @@ async function handleDriveQuiz(req, res, send) {
   if (!['GET', 'HEAD'].includes(req.method)) return send({ error: 'Metode tidak diizinkan.' }, 405);
   const entry = await loadDriveQuizPayload(getDriveQuizUrl());
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Cache-Control', 'public, max-age=300');
+  res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=600');
   res.statusCode = 200;
   if (req.method === 'HEAD') return res.end();
   res.end(entry.rawJson);
+}
+
+function waitForDrainOrClose(res) {
+  return new Promise((resolve) => {
+    if (res.destroyed || res.writableEnded) return resolve();
+    const done = () => {
+      res.off('drain', done);
+      res.off('close', done);
+      resolve();
+    };
+    res.once('drain', done);
+    res.once('close', done);
+  });
 }
 
 async function handleDriveAudio(req, res, send, parsedUrl) {
@@ -93,7 +144,9 @@ async function handleDriveAudio(req, res, send, parsedUrl) {
   }
 
   const headers = {};
-  if (req.headers.range) headers.Range = req.headers.range;
+  if (typeof req.headers.range === 'string' && RANGE_HEADER_RE.test(req.headers.range.trim())) {
+    headers.Range = req.headers.range.trim();
+  }
   const audioUrl = `https://drive.google.com/uc?export=download&id=${encodeURIComponent(id)}`;
   let upstream;
   try {
@@ -143,7 +196,7 @@ async function handleDriveAudio(req, res, send, parsedUrl) {
       const { done, value } = await reader.read();
       if (done || res.destroyed) break;
       if (!res.write(Buffer.from(value))) {
-        await new Promise((resolve) => res.once('drain', resolve));
+        await waitForDrainOrClose(res);
       }
     }
   } finally {
@@ -151,28 +204,42 @@ async function handleDriveAudio(req, res, send, parsedUrl) {
     if (!res.writableEnded) res.end();
   }
 }
+
 async function database() {
-  const connectionString = process.env.DATABASE_URL_POOLED || process.env.DATABASE_URL || process.env.POSTGRES_URL;
-  if (!connectionString) fail('Database belum dikonfigurasi. Isi DATABASE_URL pada server.', 503);
+  const rawConnectionString = process.env.DATABASE_URL_POOLED || process.env.DATABASE_URL || process.env.POSTGRES_URL;
+  if (!rawConnectionString) fail('Database belum dikonfigurasi. Isi DATABASE_URL pada server.', 503);
+  const connectionString = normalizePgConnectionString(rawConnectionString);
   pool ||= new pg.Pool({ connectionString, max: 3, connectionTimeoutMillis: 10000, idleTimeoutMillis: 10000 });
   ready ||= (async () => {
     await pool.query(`CREATE TABLE IF NOT EXISTS mumti_users (id UUID PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, password_hash TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'participant')`);
     await pool.query(`CREATE TABLE IF NOT EXISTS mumti_auth_sessions (token_hash TEXT PRIMARY KEY, user_id UUID NOT NULL REFERENCES mumti_users(id) ON DELETE CASCADE, expires_at TIMESTAMPTZ NOT NULL)`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS mumti_auth_sessions_expires_idx ON mumti_auth_sessions (expires_at)`);
     await pool.query(`CREATE TABLE IF NOT EXISTS mumti_progress (user_id UUID PRIMARY KEY REFERENCES mumti_users(id) ON DELETE CASCADE, data JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
   })().catch((e) => { ready = undefined; throw e; });
   await ready;
   return pool;
 }
+
+function pruneExpiredSessions(db) {
+  const now = Date.now();
+  if (now - lastSessionPruneAt < SESSION_PRUNE_INTERVAL_MS) return;
+  lastSessionPruneAt = now;
+  db.query('DELETE FROM mumti_auth_sessions WHERE expires_at <= NOW()').catch((err) => {
+    console.error('[mumti-api] session cleanup failed:', err?.message || err);
+  });
+}
+
 async function readBody(req) {
   if (req.body) return typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
   let text = '';
   for await (const chunk of req) { text += chunk; if (Buffer.byteLength(text) > 1048576) fail('Data terlalu besar.', 413); }
   try { return JSON.parse(text || '{}'); } catch { fail('Data tidak valid.'); }
 }
+
 export function mutateProgress(current, action, value) {
   if (action === 'reset') return emptyProgress();
   if (action === 'draft') {
-    if (!value || typeof value.sectionId !== 'string' || typeof value.topic !== 'string' || !Array.isArray(value.questions) || !value.questions.length || !Array.isArray(value.answers) || !Number.isInteger(value.index) || value.index < 0 || value.index >= value.questions.length) fail('Sesi latihan tidak valid.');
+    if (!value || typeof value.sectionId !== 'string' || typeof value.topic !== 'string' || !Array.isArray(value.questions) || !value.questions.length || value.questions.length > 200 || !Array.isArray(value.answers) || !Number.isInteger(value.index) || value.index < 0 || value.index >= value.questions.length) fail('Sesi latihan tidak valid.');
     return { ...current, drafts: [value, ...current.drafts.filter((d) => d.sectionId !== value.sectionId || d.topic !== value.topic)].slice(0, 3) };
   }
   if (action === 'deleteDraft') {
@@ -180,11 +247,39 @@ export function mutateProgress(current, action, value) {
     return { ...current, drafts: current.drafts.filter((d) => d.sectionId !== value.sectionId || d.topic !== value.topic) };
   }
   if (action === 'session') {
-    if (!value || !value.id || typeof value.section !== 'string' || typeof value.topic !== 'string' || !Array.isArray(value.wrongIds) || !Number.isInteger(value.total) || !Number.isInteger(value.correct) || value.total < 1 || value.correct < 0 || value.correct > value.total || (value.items !== undefined && (!Array.isArray(value.items) || value.items.some((item) => !item || typeof item.id !== 'string')))) fail('Hasil latihan tidak valid.');
-    return { ...current, sessions: [value, ...current.sessions.filter((s) => s.id !== value.id)].slice(0, 30), wrongIds: [...new Set([...current.wrongIds, ...value.wrongIds])], drafts: current.drafts.filter((d) => d.sectionId !== value.section || d.topic !== value.topic) };
+    if (
+      !value ||
+      !value.id ||
+      typeof value.section !== 'string' ||
+      typeof value.topic !== 'string' ||
+      !Array.isArray(value.wrongIds) ||
+      value.wrongIds.some((id) => typeof id !== 'string') ||
+      !Number.isInteger(value.total) ||
+      !Number.isInteger(value.correct) ||
+      value.total < 1 ||
+      value.correct < 0 ||
+      value.correct > value.total ||
+      (value.items !== undefined && (!Array.isArray(value.items) || value.items.length > 200 || value.items.some((item) => !item || typeof item.id !== 'string')))
+    ) {
+      fail('Hasil latihan tidak valid.');
+    }
+    const resolvedIds = new Set(
+      (value.items || [])
+        .filter((item) => item && item.correct === true && typeof item.id === 'string')
+        .map((item) => item.id)
+    );
+    const remainingWrongIds = (current.wrongIds || []).filter((id) => typeof id === 'string' && !resolvedIds.has(id));
+    const nextWrongIds = [...new Set([...remainingWrongIds, ...value.wrongIds])].slice(0, 200);
+    return {
+      ...current,
+      sessions: [value, ...current.sessions.filter((s) => s.id !== value.id)].slice(0, 30),
+      wrongIds: nextWrongIds,
+      drafts: current.drafts.filter((d) => d.sectionId !== value.section || d.topic !== value.topic),
+    };
   }
   fail('Operasi progres tidak valid.');
 }
+
 export default async function handler(req, res) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
@@ -197,7 +292,7 @@ export default async function handler(req, res) {
     if (route === '/api/drive-quiz') return await handleDriveQuiz(req, res, send);
     if (route === '/api/drive-audio') return await handleDriveAudio(req, res, send, parsedUrl);
     if (!['GET', 'POST'].includes(req.method)) return send({ error: 'Metode tidak diizinkan.' }, 405);
-    if (req.method === 'POST' && req.headers.origin && new URL(req.headers.origin).host !== (req.headers['x-forwarded-host'] || req.headers.host)) fail('Asal permintaan tidak diizinkan.', 403);
+    if (req.method === 'POST' && !isAllowedOrigin(req)) fail('Asal permintaan tidak diizinkan.', 403);
     const db = await database();
     if (route === '/api/health' && req.method === 'GET') return send({ ok: true });
     if (route === '/api/auth' && req.method === 'POST') {
@@ -214,17 +309,21 @@ export default async function handler(req, res) {
         const name = String(input.name || '').trim();
         if (!name || name.length > 120) fail('Nama tidak valid.');
         const salt = randomBytes(16).toString('hex');
-        const passwordHash = `${salt}:${scryptSync(password, salt, 64).toString('hex')}`;
+        const derivedKey = await scryptAsync(password, salt, 64);
+        const passwordHash = `${salt}:${derivedKey.toString('hex')}`;
         try { user = (await db.query('INSERT INTO mumti_users (id,email,name,password_hash) VALUES ($1,$2,$3,$4) RETURNING *', [randomUUID(), email, name, passwordHash])).rows[0]; }
         catch (e) { if (e.code === '23505') fail('Email tersebut sudah terdaftar.', 409); throw e; }
       } else if (input.action === 'login') {
         user = (await db.query('SELECT * FROM mumti_users WHERE email=$1', [email])).rows[0];
         const [salt, key] = (user?.password_hash || `missing:${'00'.repeat(64)}`).split(':');
-        const valid = timingSafeEqual(Buffer.from(key, 'hex'), scryptSync(password, salt, 64));
+        const derivedKey = await scryptAsync(password, salt, 64);
+        const keyBuffer = Buffer.from(key, 'hex');
+        const valid = keyBuffer.length === derivedKey.length && timingSafeEqual(keyBuffer, derivedKey);
         if (!user || !valid) fail('Email atau kata sandi salah.', 401);
       } else fail('Operasi akun tidak valid.');
       const nextToken = randomBytes(32).toString('hex');
       await db.query("INSERT INTO mumti_auth_sessions VALUES ($1,$2,NOW()+INTERVAL '30 days')", [hash(nextToken), user.id]);
+      pruneExpiredSessions(db);
       setCookie(nextToken, 2592000); return send({ user: safeUser(user) });
     }
     const user = token ? (await db.query('SELECT u.* FROM mumti_users u JOIN mumti_auth_sessions s ON s.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>NOW()', [hash(token)])).rows[0] : null;
@@ -249,6 +348,9 @@ export default async function handler(req, res) {
       await client.query('COMMIT'); return send({ progress });
     } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
   } catch (e) {
+    if (!e?.status || e.status >= 500) {
+      console.error('[mumti-api]', req.method, req.url, e);
+    }
     if (res.headersSent) {
       if (!res.writableEnded) res.end();
       return;

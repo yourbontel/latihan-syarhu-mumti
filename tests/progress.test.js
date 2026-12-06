@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import handler, { emptyProgress, mutateProgress } from '../server/handler.js';
+import handler, { emptyProgress, mutateProgress, normalizePgConnectionString } from '../server/handler.js';
 
 const draft = { sectionId: 'all', topic: 'Nahwu', questions: [{ id: 'q1', answer: 0 }], index: 0, answers: [], selected: 0, submitted: true };
 test('draft preserves question order, selection, and submission for resume', () => {
@@ -82,7 +82,7 @@ test('drive quiz and audio proxy endpoints work without database and enforce aud
     const quizRes = await fetch(`${base}/api/drive-quiz`);
     assert.equal(quizRes.status, 200);
     assert.equal(quizRes.headers.get('content-type'), 'application/json; charset=utf-8');
-    assert.equal(quizRes.headers.get('cache-control'), 'public, max-age=300');
+    assert.equal(quizRes.headers.get('cache-control'), 'public, max-age=300, stale-while-revalidate=600');
     const quizData = await quizRes.json();
     assert.equal(quizData.section.id, 'halaman-25-26');
     assert.equal(quizData.questions.length, 1);
@@ -99,4 +99,88 @@ test('drive quiz and audio proxy endpoints work without database and enforce aud
     if (originalDriveUrl === undefined) delete process.env.DRIVE_QUIZ_H25_26_URL;
     else process.env.DRIVE_QUIZ_H25_26_URL = originalDriveUrl;
   }
+});
+
+test('wrongIds removes questions once answered correctly and ignores essay items', () => {
+  let saved = mutateProgress(emptyProgress(), 'session', {
+    id: 1,
+    section: 'halaman-25-26',
+    topic: 'Nahwu',
+    total: 2,
+    correct: 0,
+    wrongIds: ['q1', 'q2'],
+    items: [
+      { id: 'q1', selected: 1, correct: false },
+      { id: 'q2', selected: 2, correct: false },
+      { id: 'e1', type: 'essay', selected: 'إجابة', correct: null },
+    ],
+  });
+  assert.deepEqual(saved.wrongIds, ['q1', 'q2']);
+
+  saved = mutateProgress(saved, 'session', {
+    id: 2,
+    section: 'ulangi-salah',
+    topic: 'Soal Salah',
+    total: 2,
+    correct: 1,
+    wrongIds: ['q2'],
+    items: [
+      { id: 'q1', selected: 0, correct: true },
+      { id: 'q2', selected: 3, correct: false },
+    ],
+  });
+  assert.deepEqual(saved.wrongIds, ['q2']);
+
+  saved = mutateProgress(saved, 'session', {
+    id: 3,
+    section: 'ulangi-salah',
+    topic: 'Soal Salah',
+    total: 1,
+    correct: 1,
+    wrongIds: [],
+    items: [{ id: 'q2', selected: 0, correct: true }],
+  });
+  assert.deepEqual(saved.wrongIds, []);
+});
+
+test('malformed Origin header (e.g. null) is rejected with 403 instead of 503', async () => {
+  const server = createServer(handler);
+  try {
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = server.address().port;
+    const resNull = await fetch(`http://127.0.0.1:${port}/api/auth`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'null' },
+      body: JSON.stringify({ action: 'logout' }),
+    });
+    assert.equal(resNull.status, 403);
+
+    const resEvil = await fetch(`http://127.0.0.1:${port}/api/auth`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' },
+      body: JSON.stringify({ action: 'logout' }),
+    });
+    assert.equal(resEvil.status, 403);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('normalizePgConnectionString upgrades legacy sslmode aliases to verify-full', () => {
+  assert.equal(
+    normalizePgConnectionString('postgresql://u:p@db.example/app?sslmode=require'),
+    'postgresql://u:p@db.example/app?sslmode=verify-full'
+  );
+  assert.equal(
+    normalizePgConnectionString('postgresql://u:p@db.example/app?sslmode=prefer&channel_binding=require'),
+    'postgresql://u:p@db.example/app?sslmode=verify-full&channel_binding=require'
+  );
+  assert.equal(
+    normalizePgConnectionString('postgresql://u:p@db.example/app?uselibpqcompat=true&sslmode=require'),
+    'postgresql://u:p@db.example/app?uselibpqcompat=true&sslmode=require'
+  );
+  assert.equal(
+    normalizePgConnectionString('postgresql://u:p@db.example/app?sslmode=verify-full'),
+    'postgresql://u:p@db.example/app?sslmode=verify-full'
+  );
 });

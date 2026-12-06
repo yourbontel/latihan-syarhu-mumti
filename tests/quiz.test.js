@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildQuizResult, goToQuestion, isAnswered, nextUnansweredIndex, restoreQuizSession, selectQuizAnswer, submitQuizAnswer } from '../src/quiz.js';
+import { REVIEW_WRONG_SECTION_ID, questions, refreshDraftQuestions } from '../src/data.js';
 import { emptyProgress, mutateProgress } from '../server/handler.js';
 
 const createSession = () => restoreQuizSession({ sectionId: 'all', topic: 'Nahwu', questions: [{ id: 'q1', answer: 0 }, { id: 'q2', answer: 1 }, { id: 'q3', answer: 2 }], index: 0, answers: [], selected: null, submitted: false });
@@ -203,4 +204,19 @@ test('buildQuizResult scores PG separately from essay and passes mutateProgress 
   assert.equal(essayOnly.mcqTotal, 0);
   assert.equal(essayOnly.essayCompleted, 1);
   assert.doesNotThrow(() => mutateProgress(emptyProgress(), 'session', essayOnly));
+});
+
+test('refreshDraftQuestions restores latest question definitions for review-wrong drafts', () => {
+  const sample = questions[0];
+  const staleDraft = {
+    sectionId: REVIEW_WRONG_SECTION_ID,
+    topic: 'Soal Salah',
+    questions: [{ id: sample.id, prompt: 'stale' }],
+    index: 0,
+    answers: [],
+    selected: null,
+    submitted: false,
+  };
+  const refreshed = refreshDraftQuestions(staleDraft);
+  assert.equal(refreshed.questions[0].prompt, sample.prompt);
 });

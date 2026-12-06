@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   ArrowLeft,
@@ -26,7 +26,9 @@ import {
 } from 'lucide-react';
 import {
   ALL_SECTION_ID,
+  REVIEW_WRONG_SECTION_ID,
   THAHARAH_SECTION_ID,
+  getAllLoadedQuestions,
   getQuestionCount,
   getQuestionsForSection,
   getTopics,
@@ -48,10 +50,19 @@ import {
   submitQuizAnswer,
 } from './quiz';
 import QuestionNavigation from './QuestionNavigation';
-import AdminPanel from './AdminPanel';
 import './styles.css';
 
-const shuffle = (items) => [...items].sort(() => Math.random() - 0.5);
+const AdminPanel = lazy(() => import('./AdminPanel'));
+const REVIEW_WRONG_TOPIC = 'Soal Salah';
+
+const shuffle = (items) => {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+};
 const pct = (n, total) => (total ? Math.round((n / total) * 100) : 0);
 
 const isArabicDominant = (text) => {
@@ -62,10 +73,39 @@ const isArabicDominant = (text) => {
 };
 
 const getSectionShortLabel = (id) => {
+  if (id === REVIEW_WRONG_SECTION_ID) return 'Ulangi Salah';
   if (id === THAHARAH_SECTION_ID) return 'Hal. 25–26';
   if (id === ALL_SECTION_ID) return 'Hal. 5–24';
   return sections.find((s) => s.id === id)?.title || id;
 };
+
+function buildRouteHash(screen, activeNav, sectionId) {
+  if (screen === 'login') return '#/masuk';
+  if (screen === 'profile') return '#/profil';
+  if (screen === 'admin') return '#/admin';
+  if (screen === 'topics') return `#/modul/${encodeURIComponent(sectionId || ALL_SECTION_ID)}`;
+  if (screen === 'quiz') return '#/latihan';
+  if (screen === 'result') return '#/hasil';
+  return activeNav === 'progress' ? '#/progres' : '#/beranda';
+}
+
+function parseRouteHash(rawHash) {
+  const cleaned = String(rawHash || '').replace(/^#\/?/, '').trim();
+  if (!cleaned || cleaned === 'beranda') return { screen: 'home', activeNav: 'home' };
+  if (cleaned === 'masuk') return { screen: 'login', activeNav: 'home' };
+  if (cleaned === 'progres') return { screen: 'home', activeNav: 'progress' };
+  if (cleaned === 'profil') return { screen: 'profile', activeNav: 'profile' };
+  if (cleaned === 'admin') return { screen: 'admin', activeNav: 'admin' };
+  if (cleaned === 'latihan') return { screen: 'quiz', activeNav: 'home' };
+  if (cleaned === 'hasil') return { screen: 'result', activeNav: 'home' };
+  if (cleaned.startsWith('modul/')) {
+    const id = decodeURIComponent(cleaned.slice('modul/'.length));
+    if (sections.some((s) => s.id === id)) {
+      return { screen: 'topics', activeNav: 'home', sectionId: id };
+    }
+  }
+  return { screen: 'home', activeNav: 'home' };
+}
 
 const TOPIC_META_DEFAULT = {
   Nahwu: {
@@ -157,9 +197,14 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useState(() => (typeof window === 'undefined' ? true : window.innerWidth > 860));
   const [confirmExit, setConfirmExit] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
   const [draftToDelete, setDraftToDelete] = useState(null);
   const [remoteStatus, setRemoteStatus] = useState({ loading: false, error: '', version: 0 });
   const [startingTopicKey, setStartingTopicKey] = useState('');
+  const routingFromHash = useRef(false);
+  const hashInitialized = useRef(false);
+  const latestRouteState = useRef({ screen: 'login', user: null, session: null });
+  latestRouteState.current = { screen, user, session };
 
   const ensureSectionLoaded = async (targetId, { force = false } = {}) => {
     if (!isRemoteSection(targetId)) return true;
@@ -213,17 +258,105 @@ function App() {
           const next = await loadProgress();
           setUser(account);
           setProgress(next);
-          const initialScreen = account.role === 'admin' ? 'admin' : 'home';
+          const parsed = typeof window !== 'undefined' ? parseRouteHash(window.location.hash) : { screen: 'home', activeNav: 'home' };
+          let initialScreen = account.role === 'admin' ? 'admin' : 'home';
+          let initialNav = initialScreen;
+          let initialSection = ALL_SECTION_ID;
+          if (parsed.screen === 'profile') {
+            initialScreen = 'profile';
+            initialNav = 'profile';
+          } else if (parsed.screen === 'admin' && account.role === 'admin') {
+            initialScreen = 'admin';
+            initialNav = 'admin';
+          } else if (parsed.screen === 'topics' && parsed.sectionId) {
+            initialScreen = 'topics';
+            initialNav = 'home';
+            initialSection = parsed.sectionId;
+            setSectionId(parsed.sectionId);
+            if (isRemoteSection(parsed.sectionId)) ensureSectionLoaded(parsed.sectionId);
+          } else if (parsed.screen === 'home' && parsed.activeNav === 'progress') {
+            initialScreen = 'home';
+            initialNav = 'progress';
+          }
           setScreen(initialScreen);
-          setActiveNav(initialScreen);
+          setActiveNav(initialNav);
           setSyncStatus('Tersimpan di database');
+          if (typeof window !== 'undefined') {
+            window.history.replaceState(null, '', buildRouteHash(initialScreen, initialNav, initialSection));
+          }
+        } else if (typeof window !== 'undefined') {
+          window.history.replaceState(null, '', '#/masuk');
         }
       } catch (error) {
         setSyncError(error.message);
       } finally {
+        hashInitialized.current = true;
         setLoading(false);
       }
     })();
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || loading || !hashInitialized.current) return;
+    if (routingFromHash.current) {
+      routingFromHash.current = false;
+      return;
+    }
+    const targetHash = buildRouteHash(screen, activeNav, sectionId);
+    if (window.location.hash !== targetHash) {
+      window.history.pushState(null, '', targetHash);
+    }
+  }, [screen, activeNav, sectionId, loading]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const onHashChange = () => {
+      const current = latestRouteState.current;
+      if (!current.user) {
+        if (window.location.hash !== '#/masuk') {
+          window.history.replaceState(null, '', '#/masuk');
+        }
+        return;
+      }
+      const parsed = parseRouteHash(window.location.hash);
+      if (current.screen === 'quiz' && parsed.screen !== 'quiz') {
+        window.history.pushState(null, '', '#/latihan');
+        setConfirmExit(true);
+        return;
+      }
+      routingFromHash.current = true;
+      if (parsed.screen === 'profile') {
+        setActiveNav('profile');
+        setScreen('profile');
+      } else if (parsed.screen === 'admin' && current.user.role === 'admin') {
+        setActiveNav('admin');
+        setScreen('admin');
+      } else if (parsed.screen === 'topics' && parsed.sectionId) {
+        setSectionId(parsed.sectionId);
+        setTopic(null);
+        setActiveNav('home');
+        setScreen('topics');
+        if (isRemoteSection(parsed.sectionId)) ensureSectionLoaded(parsed.sectionId);
+      } else if (parsed.screen === 'result' && current.session?.result) {
+        setScreen('result');
+      } else if (parsed.screen === 'home' && parsed.activeNav === 'progress') {
+        setActiveNav('progress');
+        setScreen('home');
+        window.setTimeout(() => {
+          const panel = document.getElementById('ringkasan-progres');
+          if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 50);
+      } else {
+        setActiveNav('home');
+        setScreen('home');
+        if (window.location.hash !== '#/beranda') {
+          window.history.replaceState(null, '', '#/beranda');
+        }
+      }
+      closeMobileSidebar();
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
   useEffect(() => {
@@ -305,6 +438,47 @@ function App() {
     setScreen('quiz');
   };
 
+  const startReviewWrong = async () => {
+    const wrongIds = progress.wrongIds || [];
+    if (!wrongIds.length) return;
+    const savedDraft = progress.drafts?.find(
+      (draft) => draft.sectionId === REVIEW_WRONG_SECTION_ID && draft.topic === REVIEW_WRONG_TOPIC
+    );
+    if (savedDraft) {
+      await resumeDraft(savedDraft);
+      return;
+    }
+    const loadedIds = new Set(getAllLoadedQuestions().map((q) => q.id));
+    const needsRemote = wrongIds.some((id) => !loadedIds.has(id));
+    if (needsRemote && !isRemoteSectionLoaded(THAHARAH_SECTION_ID)) {
+      setStartingTopicKey('review-wrong');
+      await ensureSectionLoaded(THAHARAH_SECTION_ID);
+      setStartingTopicKey('');
+    }
+    const wrongSet = new Set(wrongIds);
+    const pool = getAllLoadedQuestions().filter((q) => wrongSet.has(q.id));
+    if (!pool.length) {
+      setSyncError('Daftar soal yang perlu diulang tidak ditemukan pada bank soal saat ini.');
+      return;
+    }
+    setSectionId(REVIEW_WRONG_SECTION_ID);
+    setTopic(REVIEW_WRONG_TOPIC);
+    setSession(
+      restoreQuizSession({
+        sectionId: REVIEW_WRONG_SECTION_ID,
+        topic: REVIEW_WRONG_TOPIC,
+        questions: shuffle(pool),
+        index: 0,
+        answers: [],
+        selected: null,
+        submitted: false,
+      })
+    );
+    setDraftDirty(true);
+    setScreen('quiz');
+    closeMobileSidebar();
+  };
+
   const saveDraft = async (notify = true) => {
     if (!session || pending.current || failed.current) return false;
     if (notify) setSaveNotification(null);
@@ -352,9 +526,12 @@ function App() {
   };
 
   const resumeDraft = async (draft) => {
-    if (isRemoteSection(draft.sectionId) && !isRemoteSectionLoaded(draft.sectionId)) {
+    const needsThaharah =
+      (isRemoteSection(draft.sectionId) || draft.sectionId === REVIEW_WRONG_SECTION_ID) &&
+      !isRemoteSectionLoaded(THAHARAH_SECTION_ID);
+    if (needsThaharah) {
       try {
-        await loadRemoteSection(draft.sectionId);
+        await loadRemoteSection(THAHARAH_SECTION_ID);
         setRemoteStatus((prev) => ({ ...prev, version: prev.version + 1 }));
       } catch {
         /* Fallback to questions already stored inside the saved draft. */
@@ -382,6 +559,7 @@ function App() {
   };
 
   const reset = async () => {
+    setConfirmReset(false);
     try {
       await persist('reset');
       setScreen('home');
@@ -524,7 +702,7 @@ function App() {
             : `workspace ${!sidebarOpen ? 'workspace-expanded' : ''}`
         }
       >
-        {screen === 'login' && <Login onLogin={login} />}
+        {screen === 'login' && <Login onLogin={login} initialError={syncError} />}
 
         {(syncError || (user && pending.current > 0)) && screen !== 'login' && (
           <div className={`database-status ${syncError ? 'database-status-error' : ''}`} role={syncError ? 'alert' : 'status'}>
@@ -553,6 +731,21 @@ function App() {
                             title: 'Progres berhasil disimpan',
                             description: 'Tersimpan di database. Kamu bisa melanjutkan latihan kapan saja.',
                           });
+                        } else if (operation.action === 'session') {
+                          setDraftDirty(false);
+                          setSession((prev) =>
+                            prev
+                              ? { ...prev, result: operation.value, correct: operation.value.correct }
+                              : {
+                                  sectionId: operation.value.section,
+                                  topic: operation.value.topic,
+                                  questions: [],
+                                  answers: [],
+                                  result: operation.value,
+                                  correct: operation.value.correct,
+                                }
+                          );
+                          setScreen('result');
                         }
                       } catch {}
                     }}
@@ -578,15 +771,35 @@ function App() {
             startingTopicKey={startingTopicKey}
             onSelect={startSelection}
             onStartTopic={(selectedTopic, targetId = ALL_SECTION_ID) => startQuiz(selectedTopic, targetId)}
-            onReset={reset}
+            onReviewWrong={startReviewWrong}
+            onReset={() => setConfirmReset(true)}
             onResume={resumeDraft}
             onDeleteDraft={setDraftToDelete}
           />
         )}
 
-        {screen === 'profile' && <Profile user={user} progress={progress} onHome={goHome} />}
+        {screen === 'profile' && (
+          <Profile
+            user={user}
+            progress={progress}
+            startingReview={startingTopicKey === 'review-wrong'}
+            onReviewWrong={startReviewWrong}
+            onHome={goHome}
+          />
+        )}
 
-        {screen === 'admin' && <AdminPanel onBack={goHome} />}
+        {screen === 'admin' && (
+          <Suspense
+            fallback={
+              <div className="lazy-panel-fallback" role="status" aria-live="polite">
+                <LoaderCircle className="saving-spinner" size={20} aria-hidden="true" />
+                <span>Memuat panel superadmin…</span>
+              </div>
+            }
+          >
+            <AdminPanel onBack={goHome} />
+          </Suspense>
+        )}
 
         {screen === 'topics' && (
           <Topics
@@ -628,8 +841,12 @@ function App() {
         {screen === 'result' && (
           <Result
             session={session}
+            remainingWrongCount={progress.wrongIds?.length || 0}
             onHome={goHome}
-            onRetry={() => startQuiz(topic, sectionId)}
+            onRetry={() => {
+              if (session?.sectionId === REVIEW_WRONG_SECTION_ID) startReviewWrong();
+              else startQuiz(topic, sectionId);
+            }}
           />
         )}
       </main>
@@ -637,120 +854,111 @@ function App() {
       {saveNotification && <SaveNotification notification={saveNotification} onClose={() => setSaveNotification(null)} />}
 
       {confirmExit && (
-        <div
-          className="confirm-overlay"
-          role="presentation"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setConfirmExit(false);
-          }}
-        >
-          <section
-            className="confirm-dialog"
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="confirm-exit-title"
-            aria-describedby="confirm-exit-description"
-          >
-            <span className="confirm-icon">
-              <LogOut size={20} />
-            </span>
-            <h2 id="confirm-exit-title">Keluar dari latihan?</h2>
-            <p id="confirm-exit-description">Progres yang belum disimpan akan disimpan sebelum kamu keluar.</p>
-            <div className="confirm-actions">
-              <button type="button" className="secondary-button" onClick={() => setConfirmExit(false)}>
-                Tetap belajar
-              </button>
-              <button type="button" className="exit-confirm-button" onClick={exitQuiz}>
-                Keluar
-              </button>
-            </div>
-          </section>
-        </div>
+        <ConfirmDialog
+          id="confirm-exit"
+          icon={<LogOut size={20} />}
+          title="Keluar dari latihan?"
+          description="Progres yang belum disimpan akan disimpan sebelum kamu keluar."
+          cancelLabel="Tetap belajar"
+          confirmLabel="Keluar"
+          onCancel={() => setConfirmExit(false)}
+          onConfirm={exitQuiz}
+        />
       )}
 
       {confirmLogout && (
-        <div
-          className="confirm-overlay"
-          role="presentation"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setConfirmLogout(false);
+        <ConfirmDialog
+          id="confirm-logout"
+          icon={<LogOut size={20} />}
+          title="Keluar dari akun?"
+          description="Kamu perlu masuk kembali untuk melanjutkan belajar."
+          cancelLabel="Batal"
+          confirmLabel="Keluar"
+          onCancel={() => setConfirmLogout(false)}
+          onConfirm={() => {
+            setConfirmLogout(false);
+            logout();
           }}
-        >
-          <section
-            className="confirm-dialog"
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="confirm-logout-title"
-            aria-describedby="confirm-logout-description"
-          >
-            <span className="confirm-icon">
-              <LogOut size={20} />
-            </span>
-            <h2 id="confirm-logout-title">Keluar dari akun?</h2>
-            <p id="confirm-logout-description">Kamu perlu masuk kembali untuk melanjutkan belajar.</p>
-            <div className="confirm-actions">
-              <button type="button" className="secondary-button" onClick={() => setConfirmLogout(false)}>
-                Batal
-              </button>
-              <button
-                type="button"
-                className="exit-confirm-button"
-                onClick={() => {
-                  setConfirmLogout(false);
-                  logout();
-                }}
-              >
-                Keluar
-              </button>
-            </div>
-          </section>
-        </div>
+        />
+      )}
+
+      {confirmReset && (
+        <ConfirmDialog
+          id="confirm-reset"
+          icon={<RotateCcw size={20} />}
+          title="Reset seluruh progres belajar?"
+          description="Semua riwayat sesi, draft tersimpan, dan daftar soal perlu diulang akan dihapus permanen dari akunmu."
+          cancelLabel="Batal"
+          confirmLabel="Ya, reset semua"
+          onCancel={() => setConfirmReset(false)}
+          onConfirm={reset}
+        />
       )}
 
       {draftToDelete && (
-        <div
-          className="confirm-overlay"
-          role="presentation"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setDraftToDelete(null);
-          }}
-        >
-          <section
-            className="confirm-dialog"
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="confirm-delete-title"
-            aria-describedby="confirm-delete-description"
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') setDraftToDelete(null);
-            }}
-          >
-            <span className="confirm-icon">
-              <X size={20} />
-            </span>
-            <h2 id="confirm-delete-title">Hapus progres tersimpan?</h2>
-            <p id="confirm-delete-description">
+        <ConfirmDialog
+          id="confirm-delete"
+          icon={<X size={20} />}
+          title="Hapus progres tersimpan?"
+          description={
+            <>
               Yakin ingin menghapus progres latihan <b>{draftToDelete.topic}</b>? Progres yang dihapus tidak dapat dikembalikan.
-            </p>
-            <div className="confirm-actions">
-              <button type="button" className="secondary-button" autoFocus onClick={() => setDraftToDelete(null)}>
-                Batal
-              </button>
-              <button
-                type="button"
-                className="exit-confirm-button"
-                onClick={() => {
-                  const draft = draftToDelete;
-                  setDraftToDelete(null);
-                  persist('deleteDraft', { sectionId: draft.sectionId, topic: draft.topic }).catch(() => {});
-                }}
-              >
-                Ya, hapus
-              </button>
-            </div>
-          </section>
-        </div>
+            </>
+          }
+          cancelLabel="Batal"
+          confirmLabel="Ya, hapus"
+          onCancel={() => setDraftToDelete(null)}
+          onConfirm={() => {
+            const draft = draftToDelete;
+            setDraftToDelete(null);
+            persist('deleteDraft', { sectionId: draft.sectionId, topic: draft.topic }).catch(() => {});
+          }}
+        />
       )}
+    </div>
+  );
+}
+
+function ConfirmDialog({ id, icon, title, description, cancelLabel, confirmLabel, onCancel, onConfirm }) {
+  const cancelRef = useRef(onCancel);
+  cancelRef.current = onCancel;
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') cancelRef.current();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  return (
+    <div
+      className="confirm-overlay"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onCancel();
+      }}
+    >
+      <section
+        className="confirm-dialog"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={`${id}-title`}
+        aria-describedby={`${id}-description`}
+      >
+        <span className="confirm-icon" aria-hidden="true">
+          {icon}
+        </span>
+        <h2 id={`${id}-title`}>{title}</h2>
+        <p id={`${id}-description`}>{description}</p>
+        <div className="confirm-actions">
+          <button type="button" className="secondary-button" autoFocus onClick={onCancel}>
+            {cancelLabel}
+          </button>
+          <button type="button" className="exit-confirm-button" onClick={onConfirm}>
+            {confirmLabel}
+          </button>
+        </div>
+      </section>
     </div>
   );
 }
@@ -783,7 +991,7 @@ function SaveNotification({ notification, onClose }) {
 function Sidebar({ open, activeNav, user, onClose, onHome, onProgress, onProfile, onAdmin, onLogout }) {
   return (
     <>
-      <aside className={`sidebar ${open ? 'open' : ''}`}>
+      <aside className={`sidebar ${open ? 'open' : ''}`} aria-hidden={!open} inert={!open}>
         <div className="sidebar-brand">
           <BrandLogo />
           <button type="button" className="sidebar-close" onClick={onClose} aria-label="Tutup menu">
@@ -792,18 +1000,38 @@ function Sidebar({ open, activeNav, user, onClose, onHome, onProgress, onProfile
         </div>
 
         <div className="sidebar-label">Workspace</div>
-        <nav className="sidebar-nav">
-          <button type="button" className={activeNav === 'home' ? 'active' : ''} onClick={onHome}>
+        <nav className="sidebar-nav" aria-label="Navigasi utama">
+          <button
+            type="button"
+            className={activeNav === 'home' ? 'active' : ''}
+            aria-current={activeNav === 'home' ? 'page' : undefined}
+            onClick={onHome}
+          >
             <LayoutDashboard size={17} /> Beranda
           </button>
-          <button type="button" className={activeNav === 'progress' ? 'active' : ''} onClick={onProgress}>
+          <button
+            type="button"
+            className={activeNav === 'progress' ? 'active' : ''}
+            aria-current={activeNav === 'progress' ? 'page' : undefined}
+            onClick={onProgress}
+          >
             <History size={17} /> Progres belajar
           </button>
-          <button type="button" className={activeNav === 'profile' ? 'active' : ''} onClick={onProfile}>
+          <button
+            type="button"
+            className={activeNav === 'profile' ? 'active' : ''}
+            aria-current={activeNav === 'profile' ? 'page' : undefined}
+            onClick={onProfile}
+          >
             <UserRound size={17} /> Profil pelajar
           </button>
           {user?.role === 'admin' && (
-            <button type="button" className={activeNav === 'admin' ? 'active' : ''} onClick={onAdmin}>
+            <button
+              type="button"
+              className={activeNav === 'admin' ? 'active' : ''}
+              aria-current={activeNav === 'admin' ? 'page' : undefined}
+              onClick={onAdmin}
+            >
               <ShieldCheck size={17} /> Superadmin
             </button>
           )}
@@ -829,7 +1057,7 @@ function Sidebar({ open, activeNav, user, onClose, onHome, onProgress, onProfile
   );
 }
 
-function Profile({ user, progress, onHome }) {
+function Profile({ user, progress, startingReview, onReviewWrong, onHome }) {
   const gradedSessions = progress.sessions.filter((s) => s.mcqTotal !== 0);
   const gradedTotal = gradedSessions.reduce((sum, s) => sum + s.total, 0);
   const correct = gradedSessions.reduce((sum, s) => sum + s.correct, 0);
@@ -884,10 +1112,25 @@ function Profile({ user, progress, onHome }) {
             <strong>{gradedTotal ? `${pct(correct, gradedTotal)}%` : '—'}</strong>
             <span>Rata-rata benar</span>
           </div>
-          <div className="stat-tile">
-            <strong>{progress.wrongIds.length || '—'}</strong>
-            <span>Soal perlu diulang</span>
-          </div>
+          {progress.wrongIds.length > 0 ? (
+            <button
+              type="button"
+              className="stat-tile stat-tile-action"
+              disabled={startingReview}
+              onClick={onReviewWrong}
+            >
+              <strong>{progress.wrongIds.length}</strong>
+              <span>Soal perlu diulang</span>
+              <span className="stat-tile-cta">
+                {startingReview ? 'Memuat…' : 'Latih ulang'} <ChevronRight size={14} aria-hidden="true" />
+              </span>
+            </button>
+          ) : (
+            <div className="stat-tile">
+              <strong>—</strong>
+              <span>Soal perlu diulang</span>
+            </div>
+          )}
           <div className="stat-tile">
             <strong>{totalAnswered}</strong>
             <span>Total soal dijawab</span>
@@ -912,7 +1155,7 @@ function Profile({ user, progress, onHome }) {
   );
 }
 
-function Login({ onLogin }) {
+function Login({ onLogin, initialError = '' }) {
   const [mode, setMode] = useState('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -937,6 +1180,11 @@ function Login({ onLogin }) {
         email,
         password,
       });
+      if (isAdmin && account.role !== 'admin') {
+        await clearAuth().catch(() => {});
+        setError('Akun ini terdaftar sebagai peserta, bukan Superadmin. Gunakan tab Masuk.');
+        return;
+      }
       await onLogin(account);
     } catch (err) {
       setError(err.message);
@@ -995,30 +1243,52 @@ function Login({ onLogin }) {
       </div>
 
       <div className="auth-form-panel">
+        <div className="auth-mobile-brand">
+          <BrandLogo />
+        </div>
+
+        {initialError && (
+          <div className="database-status database-status-error auth-sync-banner" role="alert">
+            <div className="database-status-content">
+              <CircleHelp size={18} aria-hidden="true" />
+              <div>
+                <b>Kendala koneksi server</b>
+                <p>{initialError}</p>
+              </div>
+            </div>
+          </div>
+        )}
+
         <form className="auth-card" onSubmit={submit}>
           <div className="auth-tabs" role="tablist" aria-label="Mode akses akun">
             <button
+              id="auth-tab-login"
               type="button"
               role="tab"
               aria-selected={mode === 'login'}
+              aria-controls="auth-tabpanel"
               className={mode === 'login' ? 'active' : ''}
               onClick={() => switchMode('login')}
             >
               Masuk
             </button>
             <button
+              id="auth-tab-register"
               type="button"
               role="tab"
               aria-selected={mode === 'register'}
+              aria-controls="auth-tabpanel"
               className={mode === 'register' ? 'active' : ''}
               onClick={() => switchMode('register')}
             >
               Daftar
             </button>
             <button
+              id="auth-tab-admin"
               type="button"
               role="tab"
               aria-selected={mode === 'admin'}
+              aria-controls="auth-tabpanel"
               className={mode === 'admin' ? 'active' : ''}
               onClick={() => switchMode('admin')}
             >
@@ -1026,47 +1296,83 @@ function Login({ onLogin }) {
             </button>
           </div>
 
-          <div className="auth-card-header">
-            <h2>{isRegister ? 'Daftar sebagai peserta' : isAdmin ? 'Portal superadmin' : 'Masuk sebagai peserta'}</h2>
-            <p className="auth-muted">
-              {isRegister
-                ? 'Buat akun gratis untuk menyimpan progres latihan.'
-                : isAdmin
-                ? 'Kelola ruang belajar dari satu tempat.'
-                : 'Gunakan akunmu untuk mengakses latihan.'}
-            </p>
-          </div>
+          <div
+            id="auth-tabpanel"
+            role="tabpanel"
+            aria-labelledby={`auth-tab-${mode}`}
+            className="auth-fields"
+          >
+            <div className="auth-card-header">
+              <h2>{isRegister ? 'Daftar sebagai peserta' : isAdmin ? 'Portal superadmin' : 'Masuk sebagai peserta'}</h2>
+              <p className="auth-muted">
+                {isRegister
+                  ? 'Buat akun gratis untuk menyimpan progres latihan.'
+                  : isAdmin
+                  ? 'Kelola ruang belajar dari satu tempat.'
+                  : 'Gunakan akunmu untuk mengakses latihan.'}
+              </p>
+            </div>
 
-          <div className="auth-fields">
             {isRegister && (
-              <label>
+              <label htmlFor="auth-name">
                 Nama lengkap
-                <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nama kamu" />
+                <input
+                  id="auth-name"
+                  name="name"
+                  type="text"
+                  autoComplete="name"
+                  required
+                  maxLength={120}
+                  aria-invalid={Boolean(error)}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Nama kamu"
+                />
               </label>
             )}
-            <label>
+            <label htmlFor="auth-email">
               Email
               <input
+                id="auth-email"
+                name="email"
                 type="email"
+                autoComplete="email"
+                required
+                maxLength={254}
+                aria-invalid={Boolean(error)}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder={isAdmin ? 'admin@mumti.study' : 'nama@email.com'}
               />
             </label>
-            <label>
+            <label htmlFor="auth-password">
               Kata sandi
               <input
+                id="auth-password"
+                name="password"
                 type="password"
+                autoComplete={isRegister ? 'new-password' : 'current-password'}
+                required
+                minLength={6}
+                maxLength={256}
+                aria-invalid={Boolean(error)}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Minimal 6 karakter"
               />
             </label>
             {isRegister && (
-              <label>
+              <label htmlFor="auth-confirm-password">
                 Konfirmasi kata sandi
                 <input
+                  id="auth-confirm-password"
+                  name="confirmPassword"
                   type="password"
+                  autoComplete="new-password"
+                  required
+                  minLength={6}
+                  maxLength={256}
+                  aria-invalid={Boolean(error)}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Ulangi kata sandi"
@@ -1075,7 +1381,11 @@ function Login({ onLogin }) {
             )}
           </div>
 
-          {error && <p className="auth-error">{error}</p>}
+          {error && (
+            <p className="auth-error" role="alert" aria-live="assertive">
+              {error}
+            </p>
+          )}
 
           <button className="primary-button auth-submit" type="submit" disabled={busy}>
             {isRegister ? 'Buat akun' : 'Masuk'} <ArrowRight size={16} />
@@ -1102,7 +1412,7 @@ function Login({ onLogin }) {
   );
 }
 
-function Home({ progress, highlightProgress, startingTopicKey, onSelect, onStartTopic, onReset, onResume, onDeleteDraft }) {
+function Home({ progress, highlightProgress, startingTopicKey, onSelect, onStartTopic, onReviewWrong, onReset, onResume, onDeleteDraft }) {
   const last = progress.sessions[0];
   const gradedSessions = progress.sessions.filter((s) => s.mcqTotal !== 0);
   const total = gradedSessions.reduce((a, s) => a + s.correct, 0);
@@ -1177,28 +1487,45 @@ function Home({ progress, highlightProgress, startingTopicKey, onSelect, onStart
             <strong>{attempted ? `${pct(total, attempted)}%` : '—'}</strong>
             <span>Rata-rata benar</span>
           </div>
-          <div className="stat-tile">
-            <strong>{progress.wrongIds.length || '—'}</strong>
-            <span>Perlu diulang</span>
-          </div>
-          <div className="stat-tile last-session">
-            {last ? (
-              <>
-                <b>
-                  {last.topic}{' '}
-                  <small>· {new Date(last.date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}</small>
-                </b>
-                <span>Terakhir latihan</span>
-              </>
-            ) : (
-              <>
-                <b>
-                  Mulai 5 soal pertama <ChevronRight size={15} />
-                </b>
-                <span>Tips hari ini</span>
-              </>
-            )}
-          </div>
+          {progress.wrongIds.length > 0 ? (
+            <button
+              type="button"
+              className="stat-tile stat-tile-action"
+              disabled={startingTopicKey === 'review-wrong'}
+              onClick={onReviewWrong}
+            >
+              <strong>{progress.wrongIds.length}</strong>
+              <span>Perlu diulang</span>
+              <span className="stat-tile-cta">
+                {startingTopicKey === 'review-wrong' ? 'Memuat…' : 'Latih ulang'} <ChevronRight size={14} aria-hidden="true" />
+              </span>
+            </button>
+          ) : (
+            <div className="stat-tile">
+              <strong>—</strong>
+              <span>Perlu diulang</span>
+            </div>
+          )}
+          {last ? (
+            <div className="stat-tile last-session">
+              <b>
+                {last.topic}{' '}
+                <small>· {new Date(last.date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}</small>
+              </b>
+              <span>Terakhir latihan</span>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="stat-tile stat-tile-action last-session"
+              onClick={() => onSelect(THAHARAH_SECTION_ID)}
+            >
+              <b>
+                Mulai latihan pertama <ChevronRight size={15} aria-hidden="true" />
+              </b>
+              <span>Tips hari ini</span>
+            </button>
+          )}
         </div>
       </section>
 
@@ -1600,6 +1927,7 @@ function Quiz({ session, draftDirty, saving, onNavigate, onAnswer, onSubmit, onN
                       key={`${q.id}-${i}`}
                       onClick={() => !session.submitted && onAnswer(i)}
                       disabled={session.submitted}
+                      aria-pressed={session.selected === i}
                     >
                       <span className="option-letter">{String.fromCharCode(65 + i)}</span>
                       <span
@@ -1730,8 +2058,9 @@ function Quiz({ session, draftDirty, saving, onNavigate, onAnswer, onSubmit, onN
   );
 }
 
-function Result({ session, onHome, onRetry }) {
+function Result({ session, remainingWrongCount = 0, onHome, onRetry }) {
   const result = session.result;
+  const isReviewWrong = session.sectionId === REVIEW_WRONG_SECTION_ID;
   const mcqTotal = typeof result.mcqTotal === 'number' ? result.mcqTotal : result.total;
   const essayTotal = typeof result.essayTotal === 'number' ? result.essayTotal : 0;
   const essayCompleted = typeof result.essayCompleted === 'number' ? result.essayCompleted : 0;
@@ -1848,9 +2177,12 @@ function Result({ session, onHome, onRetry }) {
           )}
 
           <div className="result-actions">
-            <button type="button" className="primary-button" onClick={onRetry}>
-              <RotateCcw size={16} /> Ulangi latihan
-            </button>
+            {(!isReviewWrong || remainingWrongCount > 0) && (
+              <button type="button" className="primary-button" onClick={onRetry}>
+                <RotateCcw size={16} />{' '}
+                {isReviewWrong ? `Latih ulang sisa (${remainingWrongCount})` : 'Ulangi latihan'}
+              </button>
+            )}
             <button type="button" className="secondary-button" onClick={onHome}>
               <History size={16} /> Kembali ke beranda
             </button>

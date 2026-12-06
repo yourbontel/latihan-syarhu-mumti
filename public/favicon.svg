@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Mumti Study">
+  <rect width="64" height="64" rx="16" fill="#4A5D8F" />
+  <path
+    d="M32 22c-3.5-2.6-8.2-4-14-4v24c5.8 0 10.5 1.4 14 4m0-24c3.5-2.6 8.2-4 14-4v24c-5.8 0-10.5 1.4-14 4m0-24v24"
+    fill="none"
+    stroke="#F7F6F2"
+    stroke-width="3.6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>

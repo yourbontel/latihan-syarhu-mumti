@@ -108,6 +108,7 @@ const pemahaman = q('pemahaman', 'Pelajaran & Pemahaman', [
 export const questions = [...nahwu, ...shorof, ...pemahaman];
 export const ALL_SECTION_ID = 'halaman-5-24';
 export const THAHARAH_SECTION_ID = 'halaman-25-26';
+export const REVIEW_WRONG_SECTION_ID = 'ulangi-salah';
 
 const REMOTE_SECTION_ENDPOINTS = {
   [THAHARAH_SECTION_ID]: '/api/drive-quiz',
@@ -216,6 +217,10 @@ export const getAllLoadedQuestions = () => [
 ];
 
 export function refreshDraftQuestions(draft) {
-  const currentQuestions = new Map(getQuestionsForSection(draft.sectionId).map((question) => [question.id, question]));
+  const sourceQuestions =
+    draft.sectionId === REVIEW_WRONG_SECTION_ID
+      ? getAllLoadedQuestions()
+      : getQuestionsForSection(draft.sectionId);
+  const currentQuestions = new Map(sourceQuestions.map((question) => [question.id, question]));
   return { ...draft, questions: draft.questions.map((question) => currentQuestions.get(question.id) ?? question) };
 }
