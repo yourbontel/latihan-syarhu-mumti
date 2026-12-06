@@ -47,3 +47,56 @@ test('missing database produces an explicit error instead of pretending progress
     keys.forEach((key, i) => { if (original[i] !== undefined) process.env[key] = original[i]; });
   }
 });
+
+test('drive quiz and audio proxy endpoints work without database and enforce audio allowlist', async () => {
+  const dbKeys = ['DATABASE_URL', 'DATABASE_URL_POOLED', 'POSTGRES_URL'];
+  const originalDb = dbKeys.map((key) => process.env[key]);
+  const originalDriveUrl = process.env.DRIVE_QUIZ_H25_26_URL;
+  dbKeys.forEach((key) => delete process.env[key]);
+
+  const mockPayload = {
+    section: { id: 'halaman-25-26', title: 'Mock Thaharah', topics: ['Nahwu'] },
+    questions: [
+      { id: 'h25-26-nahwu-05', section: 'halaman-25-26', topic: 'Nahwu', type: 'mcq_audio', audioDriveId: '1JWgfngpL7ArJ9u9irGDoLn9tT4y1bx4l', options: ['A', 'B', 'C', 'D'], answer: 0 },
+    ],
+  };
+
+  const mockDrive = createServer((req, res) => {
+    if (req.url === '/redirect') {
+      res.statusCode = 302;
+      res.setHeader('Location', '/quiz.json');
+      res.end();
+      return;
+    }
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.end(JSON.stringify(mockPayload));
+  });
+  const appServer = createServer(handler);
+
+  try {
+    await new Promise((resolve) => mockDrive.listen(0, '127.0.0.1', resolve));
+    await new Promise((resolve) => appServer.listen(0, '127.0.0.1', resolve));
+    process.env.DRIVE_QUIZ_H25_26_URL = `http://127.0.0.1:${mockDrive.address().port}/redirect`;
+    const base = `http://127.0.0.1:${appServer.address().port}`;
+
+    const quizRes = await fetch(`${base}/api/drive-quiz`);
+    assert.equal(quizRes.status, 200);
+    assert.equal(quizRes.headers.get('content-type'), 'application/json; charset=utf-8');
+    assert.equal(quizRes.headers.get('cache-control'), 'public, max-age=300');
+    const quizData = await quizRes.json();
+    assert.equal(quizData.section.id, 'halaman-25-26');
+    assert.equal(quizData.questions.length, 1);
+
+    const badIdRes = await fetch(`${base}/api/drive-audio?id=../etc/passwd`);
+    assert.equal(badIdRes.status, 400);
+
+    const unlistedRes = await fetch(`${base}/api/drive-audio?id=UNLISTED_AUDIO_ID_12345`);
+    assert.equal(unlistedRes.status, 403);
+  } finally {
+    await new Promise((resolve) => appServer.close(resolve));
+    await new Promise((resolve) => mockDrive.close(resolve));
+    dbKeys.forEach((key, i) => { if (originalDb[i] !== undefined) process.env[key] = originalDb[i]; });
+    if (originalDriveUrl === undefined) delete process.env.DRIVE_QUIZ_H25_26_URL;
+    else process.env.DRIVE_QUIZ_H25_26_URL = originalDriveUrl;
+  }
+});

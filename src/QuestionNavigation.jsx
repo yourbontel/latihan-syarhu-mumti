@@ -4,7 +4,7 @@ import { isAnswered } from './quiz';
 
 export default function QuestionNavigation({ session, saving, onNavigate }) {
   const [mobileExpanded, setMobileExpanded] = useState(false);
-  const answered = session.answers.filter(isAnswered).length;
+  const answered = session.answers.filter((answer, index) => isAnswered(answer, session.questions[index])).length;
   const total = session.questions.length;
 
   // On mobile compact view, show 6 nearby question tiles centered around current index
@@ -28,8 +28,8 @@ export default function QuestionNavigation({ session, saving, onNavigate }) {
 
       <div className={`question-number-grid ${mobileExpanded ? '' : 'compact'}`}>
         {session.questions.map((question, index) => {
-          const checked = isAnswered(session.answers[index]);
-          const selected = isAnswered(session.selections[index]);
+          const checked = isAnswered(session.answers[index], question);
+          const selected = isAnswered(session.selections[index], question);
           const status = checked ? 'Sudah diperiksa' : selected ? 'Belum diperiksa' : 'Belum dijawab';
           const hiddenInCompact = !mobileExpanded && (index < compactStart || index >= compactEnd);
 

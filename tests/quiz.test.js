@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { goToQuestion, isAnswered, nextUnansweredIndex, restoreQuizSession, selectQuizAnswer, submitQuizAnswer } from '../src/quiz.js';
+import { buildQuizResult, goToQuestion, isAnswered, nextUnansweredIndex, restoreQuizSession, selectQuizAnswer, submitQuizAnswer } from '../src/quiz.js';
 import { emptyProgress, mutateProgress } from '../server/handler.js';
 
 const createSession = () => restoreQuizSession({ sectionId: 'all', topic: 'Nahwu', questions: [{ id: 'q1', answer: 0 }, { id: 'q2', answer: 1 }, { id: 'q3', answer: 2 }], index: 0, answers: [], selected: null, submitted: false });
@@ -58,4 +58,149 @@ test('navigation rejects invalid positions and unanswered questions cannot be su
   for (const index of [-1, 3, 0.5, undefined]) assert.equal(goToQuestion(session, index), session);
   assert.equal(submitQuizAnswer(session), session);
   assert.equal(nextUnansweredIndex(session), 1);
+});
+
+const createMixedSession = () => restoreQuizSession({
+  sectionId: 'halaman-25-26',
+  topic: 'Nahwu',
+  questions: [
+    { id: 'h25-26-nahwu-01', type: 'mcq_text', answer: 2, options: ['أ', 'ب', 'ج', 'د'] },
+    { id: 'h25-26-nahwu-05', type: 'mcq_audio', answer: 0, audioDriveId: '1JWgfngpL7ArJ9u9irGDoLn9tT4y1bx4l', options: ['A', 'B', 'C', 'D'] },
+    { id: 'h25-26-nahwu-07', type: 'essay', answer: null, options: [], modelAnswer: 'تَقُومَ: فعل مضارع منصوب' },
+    { id: 'h25-26-pemahaman-07', type: 'essay', answer: null, options: [], modelAnswer: 'مثال رujukan' },
+  ],
+  index: 0,
+  answers: [],
+  selected: null,
+  submitted: false,
+});
+
+test('isAnswered handles mcq_text, mcq_audio, legacy questions, and essay strings', () => {
+  const mcqText = { id: 'q1', type: 'mcq_text' };
+  const mcqAudio = { id: 'q2', type: 'mcq_audio' };
+  const legacy = { id: 'q3' };
+  const essay = { id: 'q4', type: 'essay' };
+
+  assert.equal(isAnswered(0, mcqText), true);
+  assert.equal(isAnswered('teks', mcqText), false);
+  assert.equal(isAnswered(null, mcqText), false);
+
+  assert.equal(isAnswered(3, mcqAudio), true);
+  assert.equal(isAnswered('A', mcqAudio), false);
+
+  assert.equal(isAnswered(1, legacy), true);
+  assert.equal(isAnswered('teks', legacy), false);
+  assert.equal(isAnswered(2), true);
+  assert.equal(isAnswered('teks'), false);
+
+  assert.equal(isAnswered('تَقُومَ: فعل مضارع', essay), true);
+  assert.equal(isAnswered('  إجابة  ', essay), true);
+  assert.equal(isAnswered('', essay), false);
+  assert.equal(isAnswered('   \n\t  ', essay), false);
+  assert.equal(isAnswered(null, essay), false);
+  assert.equal(isAnswered(0, essay), false);
+});
+
+test('mcq_audio and essay flows support typing, trimming, locking, and navigation', () => {
+  let session = createMixedSession();
+
+  // Answer mcq_audio at index 1
+  session = goToQuestion(session, 1);
+  assert.equal(session.selected, null);
+  assert.equal(session.submitted, false);
+  session = submitQuizAnswer(selectQuizAnswer(session, 0));
+  assert.equal(session.submitted, true);
+  assert.equal(session.answers[1], 0);
+  assert.equal(selectQuizAnswer(session, 2).selected, 0);
+
+  // Move to essay at index 2: empty/whitespace cannot submit
+  session = goToQuestion(session, 2);
+  assert.equal(session.selected, '');
+  assert.equal(session.submitted, false);
+  session = selectQuizAnswer(session, '   ');
+  assert.equal(submitQuizAnswer(session), session);
+
+  // Type valid Arabic essay answer, jump away and return before submit
+  session = selectQuizAnswer(session, '  تَقُومَ: فعل مضارع منصوب  ');
+  session = goToQuestion(session, 0);
+  assert.equal(session.selected, null);
+  session = goToQuestion(session, 2);
+  assert.equal(session.selected, '  تَقُومَ: فعل مضارع منصوب  ');
+  assert.equal(session.submitted, false);
+
+  // Submit essay trims value and locks further edits
+  session = submitQuizAnswer(session);
+  assert.equal(session.submitted, true);
+  assert.equal(session.answers[2], 'تَقُومَ: فعل مضارع منصوب');
+  assert.equal(selectQuizAnswer(session, 'ubah').selected, 'تَقُومَ: فعل مضارع منصوب');
+  assert.equal(nextUnansweredIndex(session), 3);
+});
+
+test('draft round trip preserves submitted mcq_audio, submitted essay, and unsubmitted essay draft', () => {
+  let session = createMixedSession();
+  session = submitQuizAnswer(selectQuizAnswer(goToQuestion(session, 1), 0));
+  session = submitQuizAnswer(selectQuizAnswer(goToQuestion(session, 2), 'إجابة نهائية'));
+  session = selectQuizAnswer(goToQuestion(session, 3), 'مسودة لم تُرسل بعد');
+
+  const progress = JSON.parse(JSON.stringify(mutateProgress(emptyProgress(), 'draft', session)));
+  const restored = restoreQuizSession(progress.drafts[0]);
+
+  assert.equal(restored.index, 3);
+  assert.equal(restored.selected, 'مسودة لم تُرسل بعد');
+  assert.equal(restored.submitted, false);
+  assert.deepEqual(restored.answers, [null, 0, 'إجابة نهائية', null]);
+
+  const audioQ = goToQuestion(restored, 1);
+  assert.equal(audioQ.selected, 0);
+  assert.equal(audioQ.submitted, true);
+
+  const submittedEssay = goToQuestion(restored, 2);
+  assert.equal(submittedEssay.selected, 'إجابة نهائية');
+  assert.equal(submittedEssay.submitted, true);
+  assert.equal(nextUnansweredIndex(restored), 0);
+});
+
+test('buildQuizResult scores PG separately from essay and passes mutateProgress validation', () => {
+  let session = createMixedSession();
+  session = submitQuizAnswer(selectQuizAnswer(goToQuestion(session, 0), 1)); // wrong mcq_text
+  session = submitQuizAnswer(selectQuizAnswer(goToQuestion(session, 1), 0)); // right mcq_audio
+  session = submitQuizAnswer(selectQuizAnswer(goToQuestion(session, 2), 'إجابة ١'));
+  session = submitQuizAnswer(selectQuizAnswer(goToQuestion(session, 3), 'إجابة ٢'));
+  assert.equal(nextUnansweredIndex(session), -1);
+
+  const result = buildQuizResult({
+    sectionId: session.sectionId,
+    topic: session.topic,
+    answers: session.answers,
+    questions: session.questions,
+    id: 12345,
+    date: '2026-12-07T00:00:00.000Z',
+  });
+
+  assert.equal(result.correct, 1);
+  assert.equal(result.total, 2);
+  assert.equal(result.mcqTotal, 2);
+  assert.equal(result.essayTotal, 2);
+  assert.equal(result.essayCompleted, 2);
+  assert.equal(result.totalQuestions, 4);
+  assert.deepEqual(result.wrongIds, ['h25-26-nahwu-01']);
+
+  const saved = mutateProgress(emptyProgress(), 'session', result);
+  assert.equal(saved.sessions.length, 1);
+  assert.equal(saved.sessions[0].essayCompleted, 2);
+  assert.deepEqual(saved.wrongIds, ['h25-26-nahwu-01']);
+
+  // Essay-only fallback still satisfies total >= 1 and 0 <= correct <= total
+  const essayOnly = buildQuizResult({
+    sectionId: 'halaman-25-26',
+    topic: 'Essay',
+    answers: ['إجابة'],
+    questions: [{ id: 'e1', type: 'essay', answer: null, options: [], modelAnswer: 'مرجع' }],
+    id: 67890,
+  });
+  assert.equal(essayOnly.total, 1);
+  assert.equal(essayOnly.correct, 0);
+  assert.equal(essayOnly.mcqTotal, 0);
+  assert.equal(essayOnly.essayCompleted, 1);
+  assert.doesNotThrow(() => mutateProgress(emptyProgress(), 'session', essayOnly));
 });

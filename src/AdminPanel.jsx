@@ -15,39 +15,49 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { questions as allQuestions } from './data';
-import { isAnswered } from './quiz';
+import { getAllLoadedQuestions, loadRemoteSection, THAHARAH_SECTION_ID } from './data';
+import { isAnswered, isEssayQuestion } from './quiz';
 import { loadAdminParticipants } from './storage';
 
 const pct = (n, total) => (total ? Math.round((n / total) * 100) : 0);
-const questionMap = new Map(allQuestions.map((q) => [q.id, q]));
+const isArabicDominant = (text) => {
+  if (typeof text !== 'string') return false;
+  const arabicChars = (text.match(/[\u0600-\u06FF]/g) || []).length;
+  const latinChars = (text.match(/[A-Za-z]/g) || []).length;
+  return arabicChars > 0 && arabicChars >= latinChars;
+};
 
-function buildAttempts(progress) {
+function buildAttempts(progress, questionMap) {
   const drafts = (progress?.drafts || []).map((draft) => {
     const rows = (draft.questions || []).map((rawQ, index) => {
       const q = questionMap.get(rawQ.id) || rawQ;
       const ans = draft.answers?.[index];
-      const answered = isAnswered(ans);
-      const correct = answered && ans === q.answer;
+      const answered = isAnswered(ans, q);
+      const essay = isEssayQuestion(q);
+      const correct = !essay && answered && ans === q.answer;
       return {
         id: q.id,
         number: index + 1,
         question: q,
         selected: answered ? ans : null,
         correct,
-        status: answered ? (correct ? 'correct' : 'wrong') : 'unanswered',
+        status: !answered ? 'unanswered' : essay ? 'essay' : correct ? 'correct' : 'wrong',
       };
     });
     const answeredCount = rows.filter((r) => r.status !== 'unanswered').length;
     const correctCount = rows.filter((r) => r.correct).length;
+    const essayCount = rows.filter((r) => r.status === 'essay').length;
     return {
       key: `draft-${draft.sectionId}-${draft.topic}`,
       kind: 'draft',
+      sectionId: draft.sectionId,
       topic: draft.topic,
       date: null,
       answeredCount,
       correct: correctCount,
       total: rows.length,
+      mcqTotal: rows.filter((r) => !isEssayQuestion(r.question)).length,
+      essayCount,
       hasDetails: true,
       rows,
     };
@@ -58,7 +68,18 @@ function buildAttempts(progress) {
     const rows = hasDetails
       ? session.items.map((item, index) => {
           const q = questionMap.get(item.id);
-          const selected = isAnswered(item.selected) ? item.selected : null;
+          const essay = item.type === 'essay' || isEssayQuestion(q);
+          if (essay) {
+            return {
+              id: item.id,
+              number: index + 1,
+              question: q,
+              selected: typeof item.selected === 'string' ? item.selected : '',
+              correct: false,
+              status: 'essay',
+            };
+          }
+          const selected = isAnswered(item.selected, q) ? item.selected : null;
           const correct = Boolean(item.correct);
           return {
             id: item.id,
@@ -79,14 +100,19 @@ function buildAttempts(progress) {
           legacy: true,
         }));
 
+    const mcqTotal = typeof session.mcqTotal === 'number' ? session.mcqTotal : session.total;
+    const essayCount = typeof session.essayCompleted === 'number' ? session.essayCompleted : rows.filter((r) => r.status === 'essay').length;
     return {
       key: `session-${session.id}`,
       kind: 'session',
+      sectionId: session.section,
       topic: session.topic,
       date: session.date,
-      answeredCount: session.total,
+      answeredCount: session.totalQuestions || session.total,
       correct: session.correct,
       total: session.total,
+      mcqTotal,
+      essayCount,
       hasDetails,
       rows,
     };
@@ -103,12 +129,21 @@ export default function AdminPanel({ onBack }) {
   const [selectedId, setSelectedId] = useState(null);
   const [activeAttemptKey, setActiveAttemptKey] = useState(null);
   const [questionFilter, setQuestionFilter] = useState('all');
+  const [remoteVersion, setRemoteVersion] = useState(0);
+
+  const questionMap = useMemo(
+    () => new Map(getAllLoadedQuestions().map((q) => [q.id, q])),
+    [remoteVersion]
+  );
 
   const fetchParticipants = async () => {
     setLoading(true);
     setError('');
     try {
-      const list = await loadAdminParticipants();
+      const [list] = await Promise.all([
+        loadAdminParticipants(),
+        loadRemoteSection(THAHARAH_SECTION_ID).then(() => setRemoteVersion((v) => v + 1)).catch(() => {}),
+      ]);
       setParticipants(list);
     } catch (err) {
       setError(err.message || 'Gagal memuat data peserta.');
@@ -132,6 +167,7 @@ export default function AdminPanel({ onBack }) {
       if (sessions.length > 0 || drafts.length > 0) activeCount += 1;
       totalSessions += sessions.length;
       for (const s of sessions) {
+        if (s.mcqTotal === 0) continue;
         totalCorrect += s.correct || 0;
         totalAttempted += s.total || 0;
       }
@@ -156,8 +192,8 @@ export default function AdminPanel({ onBack }) {
   );
 
   const attempts = useMemo(
-    () => (selectedParticipant ? buildAttempts(selectedParticipant.progress) : []),
-    [selectedParticipant]
+    () => (selectedParticipant ? buildAttempts(selectedParticipant.progress, questionMap) : []),
+    [selectedParticipant, questionMap]
   );
 
   const activeAttempt = useMemo(
@@ -179,8 +215,9 @@ export default function AdminPanel({ onBack }) {
 
   if (selectedParticipant) {
     const sessions = selectedParticipant.progress?.sessions || [];
-    const totalAnswered = sessions.reduce((sum, s) => sum + (s.total || 0), 0);
-    const totalCorrect = sessions.reduce((sum, s) => sum + (s.correct || 0), 0);
+    const gradedSessions = sessions.filter((s) => s.mcqTotal !== 0);
+    const totalAnswered = gradedSessions.reduce((sum, s) => sum + (s.total || 0), 0);
+    const totalCorrect = gradedSessions.reduce((sum, s) => sum + (s.correct || 0), 0);
 
     return (
       <div className="admin-page">
@@ -261,8 +298,11 @@ export default function AdminPanel({ onBack }) {
                   <div>
                     <p className="eyebrow">{activeAttempt.kind === 'draft' ? 'PROGRES BERLANGSUNG' : 'SESI SELESAI'}</p>
                     <h2>{activeAttempt.topic}</h2>
-                    <p className="muted">
-                      {activeAttempt.correct} benar dari {activeAttempt.total} soal
+                      <p className="muted">
+                      {activeAttempt.mcqTotal > 0
+                        ? `${activeAttempt.correct} benar dari ${activeAttempt.mcqTotal} soal PG`
+                        : `${activeAttempt.total} soal`}
+                      {activeAttempt.essayCount > 0 ? ` · ${activeAttempt.essayCount} essay` : ''}
                       {activeAttempt.kind === 'draft' ? ` (${activeAttempt.answeredCount} sudah diperiksa)` : ''}
                     </p>
                   </div>
@@ -288,6 +328,15 @@ export default function AdminPanel({ onBack }) {
                     >
                       Salah ({activeAttempt.rows.filter((r) => r.status === 'wrong').length})
                     </button>
+                    {activeAttempt.rows.some((r) => r.status === 'essay') && (
+                      <button
+                        type="button"
+                        className={questionFilter === 'essay' ? 'active' : ''}
+                        onClick={() => setQuestionFilter('essay')}
+                      >
+                        Essay ({activeAttempt.rows.filter((r) => r.status === 'essay').length})
+                      </button>
+                    )}
                     {activeAttempt.kind === 'draft' && (
                       <button
                         type="button"
@@ -333,6 +382,8 @@ export default function AdminPanel({ onBack }) {
                         );
                       }
 
+                      const essayQuestion = isEssayQuestion(q);
+                      const promptRtl = isArabicDominant(q.prompt);
                       return (
                         <article key={`${row.id}-${row.number}`} className={`admin-question-card ${row.status}`}>
                           <div className="admin-question-meta">
@@ -345,56 +396,95 @@ export default function AdminPanel({ onBack }) {
                                   ? 'tone-success'
                                   : row.status === 'wrong'
                                   ? 'tone-danger'
+                                  : row.status === 'essay'
+                                  ? 'tone-warning'
                                   : 'tone-neutral'
                               }`}
                             >
-                              {row.status === 'correct' ? 'Benar' : row.status === 'wrong' ? 'Salah' : 'Belum dijawab'}
+                              {row.status === 'correct'
+                                ? 'Benar'
+                                : row.status === 'wrong'
+                                ? 'Salah'
+                                : row.status === 'essay'
+                                ? 'Essay'
+                                : 'Belum dijawab'}
                             </span>
                           </div>
-                          <h3>{q.prompt}</h3>
+                          <h3 className={promptRtl ? 'arabic-copy' : ''} dir={promptRtl ? 'rtl' : 'ltr'}>
+                            {q.prompt}
+                          </h3>
                           {q.arabic && (
                             <div className="arabic-question admin-arabic" dir="rtl">
                               {q.arabic}
                             </div>
                           )}
-                          <div className="admin-options">
-                            {q.options.map((opt, idx) => {
-                              const isChosen = row.selected === idx;
-                              const isAnswer = q.answer === idx;
-                              const cls = [
-                                'admin-option',
-                                isAnswer ? 'is-answer' : '',
-                                isChosen && !isAnswer ? 'is-chosen-wrong' : '',
-                                isChosen && isAnswer ? 'is-chosen-correct' : '',
-                              ]
-                                .filter(Boolean)
-                                .join(' ');
-                              return (
-                                <div key={opt} className={cls}>
-                                  <span className="option-letter">{String.fromCharCode(65 + idx)}</span>
-                                  <span className="admin-option-text">{opt}</span>
-                                  {isChosen && (
-                                    <span className="admin-option-tag">
-                                      {isAnswer ? (
-                                        <>
-                                          <Check size={14} /> Jawaban peserta
-                                        </>
-                                      ) : (
-                                        <>
-                                          <X size={14} /> Pilihan peserta
-                                        </>
-                                      )}
-                                    </span>
-                                  )}
-                                  {!isChosen && isAnswer && (
-                                    <span className="admin-option-tag answer-tag">
-                                      <Check size={14} /> Kunci jawaban
-                                    </span>
-                                  )}
+                          {essayQuestion ? (
+                            <div className="admin-essay-review">
+                              <div className="admin-essay-box">
+                                <span className="murajaah-label">Jawaban peserta</span>
+                                <p className="arabic-copy" dir="rtl">
+                                  {row.selected || '— Belum dijawab —'}
+                                </p>
+                              </div>
+                              {q.modelAnswer && (
+                                <div className="admin-essay-box is-reference">
+                                  <span className="murajaah-label">Kunci / jawaban rujukan</span>
+                                  <p className={isArabicDominant(q.modelAnswer) ? 'arabic-copy' : ''} dir={isArabicDominant(q.modelAnswer) ? 'rtl' : 'ltr'}>
+                                    {q.modelAnswer}
+                                  </p>
                                 </div>
-                              );
-                            })}
-                          </div>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="admin-options">
+                              {(q.options || []).map((opt, idx) => {
+                                const isChosen = row.selected === idx;
+                                const isAnswer = q.answer === idx;
+                                const displayText =
+                                  q.type === 'mcq_audio' && q.optionTranscripts?.[idx]
+                                    ? `${opt} — ${q.optionTranscripts[idx]}`
+                                    : opt;
+                                const optRtl = isArabicDominant(displayText);
+                                const cls = [
+                                  'admin-option',
+                                  isAnswer ? 'is-answer' : '',
+                                  isChosen && !isAnswer ? 'is-chosen-wrong' : '',
+                                  isChosen && isAnswer ? 'is-chosen-correct' : '',
+                                ]
+                                  .filter(Boolean)
+                                  .join(' ');
+                                return (
+                                  <div key={`${row.id}-${idx}`} className={cls}>
+                                    <span className="option-letter">{String.fromCharCode(65 + idx)}</span>
+                                    <span
+                                      className={`admin-option-text ${optRtl ? 'arabic-option-text' : ''}`}
+                                      dir={optRtl ? 'rtl' : 'ltr'}
+                                    >
+                                      {displayText}
+                                    </span>
+                                    {isChosen && (
+                                      <span className="admin-option-tag">
+                                        {isAnswer ? (
+                                          <>
+                                            <Check size={14} /> Jawaban peserta
+                                          </>
+                                        ) : (
+                                          <>
+                                            <X size={14} /> Pilihan peserta
+                                          </>
+                                        )}
+                                      </span>
+                                    )}
+                                    {!isChosen && isAnswer && (
+                                      <span className="admin-option-tag answer-tag">
+                                        <Check size={14} /> Kunci jawaban
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
                         </article>
                       );
                     })}
@@ -516,10 +606,15 @@ export default function AdminPanel({ onBack }) {
                 {filteredParticipants.map((learner) => {
                   const sessions = learner.progress?.sessions || [];
                   const drafts = learner.progress?.drafts || [];
-                  const totalQuestions = sessions.reduce((s, item) => s + (item.total || 0), 0);
-                  const totalCorrect = sessions.reduce((s, item) => s + (item.correct || 0), 0);
-                  const draftAnswered = drafts.reduce((s, d) => s + (d.answers?.filter(isAnswered).length || 0), 0);
-                  const avg = totalQuestions ? pct(totalCorrect, totalQuestions) : null;
+                  const gradedSessions = sessions.filter((s) => s.mcqTotal !== 0);
+                  const totalQuestions = sessions.reduce((s, item) => s + (item.totalQuestions || item.total || 0), 0);
+                  const gradedTotal = gradedSessions.reduce((s, item) => s + (item.total || 0), 0);
+                  const totalCorrect = gradedSessions.reduce((s, item) => s + (item.correct || 0), 0);
+                  const draftAnswered = drafts.reduce(
+                    (s, d) => s + (d.answers?.filter((ans, idx) => isAnswered(ans, d.questions?.[idx])).length || 0),
+                    0
+                  );
+                  const avg = gradedTotal ? pct(totalCorrect, gradedTotal) : null;
                   const statusLabel =
                     sessions.length > 0
                       ? `${sessions.length} sesi selesai`
@@ -555,7 +650,7 @@ export default function AdminPanel({ onBack }) {
                               <span style={{ width: `${avg}%` }} />
                             </div>
                             <small>
-                              {avg}% ({totalCorrect}/{totalQuestions})
+                              {avg}% ({totalCorrect}/{gradedTotal})
                             </small>
                           </>
                         ) : (

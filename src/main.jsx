@@ -13,6 +13,7 @@ import {
   LoaderCircle,
   LogOut,
   Menu,
+  PenLine,
   RotateCcw,
   Save,
   ShieldCheck,
@@ -20,11 +21,32 @@ import {
   Target,
   Trophy,
   UserRound,
+  Volume2,
   X,
 } from 'lucide-react';
-import { ALL_SECTION_ID, getQuestionCount, getQuestionsForSection, getTopics, refreshDraftQuestions, sections } from './data';
+import {
+  ALL_SECTION_ID,
+  THAHARAH_SECTION_ID,
+  getQuestionCount,
+  getQuestionsForSection,
+  getTopics,
+  isRemoteSection,
+  isRemoteSectionLoaded,
+  loadRemoteSection,
+  refreshDraftQuestions,
+  sections,
+} from './data';
 import { authenticate, clearAuth, emptyProgress, loadAuth, loadProgress, updateProgress } from './storage';
-import { goToQuestion, isAnswered, nextUnansweredIndex, restoreQuizSession, selectQuizAnswer, submitQuizAnswer } from './quiz';
+import {
+  buildQuizResult,
+  goToQuestion,
+  isAnswered,
+  isEssayQuestion,
+  nextUnansweredIndex,
+  restoreQuizSession,
+  selectQuizAnswer,
+  submitQuizAnswer,
+} from './quiz';
 import QuestionNavigation from './QuestionNavigation';
 import AdminPanel from './AdminPanel';
 import './styles.css';
@@ -32,7 +54,20 @@ import './styles.css';
 const shuffle = (items) => [...items].sort(() => Math.random() - 0.5);
 const pct = (n, total) => (total ? Math.round((n / total) * 100) : 0);
 
-const TOPIC_META = {
+const isArabicDominant = (text) => {
+  if (typeof text !== 'string') return false;
+  const arabicChars = (text.match(/[\u0600-\u06FF]/g) || []).length;
+  const latinChars = (text.match(/[A-Za-z]/g) || []).length;
+  return arabicChars > 0 && arabicChars >= latinChars;
+};
+
+const getSectionShortLabel = (id) => {
+  if (id === THAHARAH_SECTION_ID) return 'Hal. 25–26';
+  if (id === ALL_SECTION_ID) return 'Hal. 5–24';
+  return sections.find((s) => s.id === id)?.title || id;
+};
+
+const TOPIC_META_DEFAULT = {
   Nahwu: {
     badge: '01 · نَحْوٌ',
     summary: "Latihan i'rab dan pemahaman struktur kalimat bahasa Arab hal. 5–24",
@@ -48,6 +83,47 @@ const TOPIC_META = {
     summary: "Uji pelajaran, sejarah kitab, dan pemahaman materi Syarh al-Mumti'",
     cta: 'Mulai pemahaman',
   },
+};
+
+const TOPIC_META_THAHARAH = {
+  Nahwu: {
+    badge: '01 · نَحْوٌ',
+    summary: "PG teks Arab, PG audio A–D, dan essay i'rab Kitab ath-Thaharah (hal. 25–26)",
+    cta: 'Mulai Nahwu hal. 25–26',
+  },
+  Shorof: {
+    badge: '02 · صَرْفٌ',
+    summary: 'PG teks Arab, PG audio A–D, dan essay shorof Kitab ath-Thaharah (hal. 25–26)',
+    cta: 'Mulai Shorof hal. 25–26',
+  },
+  'Pelajaran & Pemahaman': {
+    badge: '03 · عِلْمٌ',
+    summary: 'PG teks Arab, PG audio A–D, dan essay pemahaman Kitab ath-Thaharah',
+    cta: 'Mulai pemahaman hal. 25–26',
+  },
+};
+
+const getTopicMeta = (sectionId, topicName, index, count) => {
+  const table = sectionId === THAHARAH_SECTION_ID ? TOPIC_META_THAHARAH : TOPIC_META_DEFAULT;
+  return (
+    table[topicName] || {
+      badge: `0${index + 1}`,
+      summary: count ? `${count} soal latihan terstruktur` : 'Latihan terstruktur',
+      cta: `Mulai ${topicName}`,
+    }
+  );
+};
+
+const describeTopicBreakdown = (items) => {
+  const audioCount = items.filter((q) => q.type === 'mcq_audio').length;
+  const essayCount = items.filter((q) => q.type === 'essay').length;
+  const textCount = items.length - audioCount - essayCount;
+  if (!audioCount && !essayCount) return `${items.length} soal · latihan bertahap`;
+  const parts = [`${items.length} soal`];
+  if (textCount) parts.push(`${textCount} PG teks`);
+  if (audioCount) parts.push(`${audioCount} PG audio`);
+  if (essayCount) parts.push(`${essayCount} essay`);
+  return parts.join(' · ');
 };
 
 function BrandLogo() {
@@ -82,6 +158,26 @@ function App() {
   const [confirmExit, setConfirmExit] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [draftToDelete, setDraftToDelete] = useState(null);
+  const [remoteStatus, setRemoteStatus] = useState({ loading: false, error: '', version: 0 });
+  const [startingTopicKey, setStartingTopicKey] = useState('');
+
+  const ensureSectionLoaded = async (targetId, { force = false } = {}) => {
+    if (!isRemoteSection(targetId)) return true;
+    if (!force && isRemoteSectionLoaded(targetId)) return true;
+    setRemoteStatus((prev) => ({ ...prev, loading: true, error: '' }));
+    try {
+      await loadRemoteSection(targetId, { force });
+      setRemoteStatus((prev) => ({ loading: false, error: '', version: prev.version + 1 }));
+      return true;
+    } catch (error) {
+      setRemoteStatus((prev) => ({
+        ...prev,
+        loading: false,
+        error: error.message || 'Gagal memuat modul latihan dari Google Drive.',
+      }));
+      return false;
+    }
+  };
 
   const persist = (action, value) => {
     pending.current += 1;
@@ -131,6 +227,17 @@ function App() {
   }, []);
 
   useEffect(() => {
+    if (!user || isRemoteSectionLoaded(THAHARAH_SECTION_ID)) return;
+    loadRemoteSection(THAHARAH_SECTION_ID)
+      .then(() => {
+        setRemoteStatus((prev) => ({ ...prev, version: prev.version + 1 }));
+      })
+      .catch(() => {
+        /* Handled explicitly when the user opens the remote module. */
+      });
+  }, [user]);
+
+  useEffect(() => {
     const warn = (event) => {
       if (pending.current || failed.current || draftDirty) {
         event.preventDefault();
@@ -153,17 +260,36 @@ function App() {
     setActiveNav('home');
     setScreen('topics');
     closeMobileSidebar();
+    if (isRemoteSection(id)) {
+      ensureSectionLoaded(id);
+    }
   };
 
-  const startQuiz = (selectedTopic, targetSectionId = sectionId) => {
+  const startQuiz = async (selectedTopic, targetSectionId = sectionId) => {
     if (!selectedTopic || !targetSectionId) return;
     setSectionId(targetSectionId);
     const savedDraft = progress.drafts?.find((draft) => draft.sectionId === targetSectionId && draft.topic === selectedTopic);
     if (savedDraft) {
-      resumeDraft(savedDraft);
+      await resumeDraft(savedDraft);
       return;
     }
+    const key = `${targetSectionId}:${selectedTopic}`;
+    if (isRemoteSection(targetSectionId) && !isRemoteSectionLoaded(targetSectionId)) {
+      setStartingTopicKey(key);
+      const loaded = await ensureSectionLoaded(targetSectionId);
+      setStartingTopicKey('');
+      if (!loaded) {
+        setTopic(null);
+        setScreen('topics');
+        return;
+      }
+    }
     const pool = getQuestionsForSection(targetSectionId).filter((q) => q.topic === selectedTopic);
+    if (!pool.length) {
+      setRemoteStatus((prev) => ({ ...prev, error: 'Soal untuk topik ini belum tersedia.' }));
+      setScreen('topics');
+      return;
+    }
     const nextSession = restoreQuizSession({
       sectionId: targetSectionId,
       topic: selectedTopic,
@@ -209,33 +335,31 @@ function App() {
   };
 
   const finishQuiz = async (answers, quizQuestions) => {
-    const correct = answers.filter((ans, i) => ans === quizQuestions[i].answer).length;
-    const items = quizQuestions.map((q, i) => ({
-      id: q.id,
-      selected: answers[i] ?? null,
-      correct: answers[i] === q.answer,
-    }));
-    const result = {
-      id: Date.now(),
-      date: new Date().toISOString(),
-      section: sectionId,
+    const result = buildQuizResult({
+      sectionId,
       topic,
-      correct,
-      total: quizQuestions.length,
-      wrongIds: quizQuestions.filter((q, i) => answers[i] !== q.answer).map((q) => q.id),
-      items,
-    };
+      answers,
+      questions: quizQuestions,
+    });
     try {
       await persist('session', result);
       setDraftDirty(false);
-      setSession({ ...session, result, correct });
+      setSession({ ...session, result, correct: result.correct });
       setScreen('result');
     } catch {
       /* Keep the quiz available for retry. */
     }
   };
 
-  const resumeDraft = (draft) => {
+  const resumeDraft = async (draft) => {
+    if (isRemoteSection(draft.sectionId) && !isRemoteSectionLoaded(draft.sectionId)) {
+      try {
+        await loadRemoteSection(draft.sectionId);
+        setRemoteStatus((prev) => ({ ...prev, version: prev.version + 1 }));
+      } catch {
+        /* Fallback to questions already stored inside the saved draft. */
+      }
+    }
     setSectionId(draft.sectionId);
     setTopic(draft.topic);
     setSession(restoreQuizSession(refreshDraftQuestions(draft)));
@@ -450,8 +574,10 @@ function App() {
           <Home
             progress={progress}
             highlightProgress={highlightProgress}
+            remoteVersion={remoteStatus.version}
+            startingTopicKey={startingTopicKey}
             onSelect={startSelection}
-            onStartTopic={(selectedTopic) => startQuiz(selectedTopic, ALL_SECTION_ID)}
+            onStartTopic={(selectedTopic, targetId = ALL_SECTION_ID) => startQuiz(selectedTopic, targetId)}
             onReset={reset}
             onResume={resumeDraft}
             onDeleteDraft={setDraftToDelete}
@@ -466,6 +592,8 @@ function App() {
           <Topics
             sectionId={sectionId}
             progress={progress}
+            remoteStatus={remoteStatus}
+            onRetryLoad={() => ensureSectionLoaded(sectionId, { force: true })}
             onBack={goHome}
             onStart={(selectedTopic) => startQuiz(selectedTopic, sectionId)}
           />
@@ -702,8 +830,10 @@ function Sidebar({ open, activeNav, user, onClose, onHome, onProgress, onProfile
 }
 
 function Profile({ user, progress, onHome }) {
-  const total = progress.sessions.reduce((sum, s) => sum + s.total, 0);
-  const correct = progress.sessions.reduce((sum, s) => sum + s.correct, 0);
+  const gradedSessions = progress.sessions.filter((s) => s.mcqTotal !== 0);
+  const gradedTotal = gradedSessions.reduce((sum, s) => sum + s.total, 0);
+  const correct = gradedSessions.reduce((sum, s) => sum + s.correct, 0);
+  const totalAnswered = progress.sessions.reduce((sum, s) => sum + (s.totalQuestions || s.total), 0);
   const last = progress.sessions[0];
   const initials = (user?.name || 'Peserta')
     .trim()
@@ -751,7 +881,7 @@ function Profile({ user, progress, onHome }) {
             <span>Sesi selesai</span>
           </div>
           <div className="stat-tile accent">
-            <strong>{total ? `${pct(correct, total)}%` : '—'}</strong>
+            <strong>{gradedTotal ? `${pct(correct, gradedTotal)}%` : '—'}</strong>
             <span>Rata-rata benar</span>
           </div>
           <div className="stat-tile">
@@ -759,7 +889,7 @@ function Profile({ user, progress, onHome }) {
             <span>Soal perlu diulang</span>
           </div>
           <div className="stat-tile">
-            <strong>{total}</strong>
+            <strong>{totalAnswered}</strong>
             <span>Total soal dijawab</span>
           </div>
         </div>
@@ -843,15 +973,15 @@ function Login({ onLogin }) {
               طَلَبُ الْعِلْمِ
             </div>
             <span className="auth-quote-sub">
-              adalah perjalanan yang mulia — 90 soal Nahwu, Shorof, dan Pemahaman
+              adalah perjalanan yang mulia — 112 soal Nahwu, Shorof, dan Pemahaman
             </span>
           </div>
         </div>
 
         <div className="auth-metrics">
           <div className="auth-metric">
-            <strong>90 Soal</strong>
-            <span>Halaman 5–24</span>
+            <strong>112 Soal</strong>
+            <span>Hal. 5–24 &amp; 25–26</span>
           </div>
           <div className="auth-metric">
             <strong>3 Topik Inti</strong>
@@ -972,12 +1102,16 @@ function Login({ onLogin }) {
   );
 }
 
-function Home({ progress, highlightProgress, onSelect, onStartTopic, onReset, onResume, onDeleteDraft }) {
+function Home({ progress, highlightProgress, startingTopicKey, onSelect, onStartTopic, onReset, onResume, onDeleteDraft }) {
   const last = progress.sessions[0];
-  const total = progress.sessions.reduce((a, s) => a + s.correct, 0);
-  const attempted = progress.sessions.reduce((a, s) => a + s.total, 0);
+  const gradedSessions = progress.sessions.filter((s) => s.mcqTotal !== 0);
+  const total = gradedSessions.reduce((a, s) => a + s.correct, 0);
+  const attempted = gradedSessions.reduce((a, s) => a + s.total, 0);
   const mainSection = sections.find((section) => section.id === ALL_SECTION_ID);
-  const sectionQuestions = getQuestionsForSection(ALL_SECTION_ID);
+  const thaharahSection = sections.find((section) => section.id === THAHARAH_SECTION_ID);
+  const mainQuestions = getQuestionsForSection(ALL_SECTION_ID);
+  const thaharahQuestions = getQuestionsForSection(THAHARAH_SECTION_ID);
+  const totalBankCount = getQuestionCount(ALL_SECTION_ID) + getQuestionCount(THAHARAH_SECTION_ID);
 
   return (
     <div className="home-page">
@@ -994,7 +1128,7 @@ function Home({ progress, highlightProgress, onSelect, onStartTopic, onReset, on
           </p>
           <div className="hero-meta">
             <span>
-              <Check size={15} /> Pilihan ganda · {getQuestionCount(ALL_SECTION_ID)} Soal
+              <Check size={15} /> PG Teks, Audio &amp; Essay · {totalBankCount} Soal
             </span>
             <span>
               <Target size={15} /> Progres tersimpan di database
@@ -1075,13 +1209,16 @@ function Home({ progress, highlightProgress, onSelect, onStartTopic, onReset, on
             <h2>Lanjutkan pelajaran</h2>
           </div>
           {progress.drafts.map((draft) => {
-            const checkedCount = draft.answers?.filter(isAnswered).length || 0;
+            const checkedCount = draft.answers?.filter((ans, idx) => isAnswered(ans, draft.questions?.[idx])).length || 0;
             return (
               <div className="resume-card" key={`${draft.sectionId}-${draft.topic}`}>
                 <div className="resume-card-info">
                   <span className="resume-icon">{String(draft.index + 1).padStart(2, '0')}</span>
                   <span className="resume-card-copy">
-                    <b>Lanjutkan {draft.topic}</b>
+                    <b>
+                      Lanjutkan {draft.topic}{' '}
+                      <span className="resume-section-tag">{getSectionShortLabel(draft.sectionId)}</span>
+                    </b>
                     <small>
                       Soal {draft.index + 1} dari {draft.questions.length} · {checkedCount} sudah diperiksa · progres tersimpan
                     </small>
@@ -1113,65 +1250,125 @@ function Home({ progress, highlightProgress, onSelect, onStartTopic, onReset, on
             <p className="eyebrow">MULAI DARI SINI</p>
             <h2>Pilih ruang latihan</h2>
           </div>
-          <p className="muted">Semua latihan tersedia di halaman 5–24.</p>
+          <p className="muted">Tersedia modul Muqoddimah (hal. 5–24) dan Kitab ath-Thaharah (hal. 25–26).</p>
         </div>
 
-        {mainSection && (
-          <div className="featured-room-card">
-            <div className="featured-room-copy">
-              <div className="featured-room-meta">
-                <span className="pill-badge">{mainSection.eyebrow}</span>
-                <span className="muted">
-                  {getQuestionCount(mainSection.id)} soal · {mainSection.topics.length} topik
-                </span>
+        {thaharahSection && (
+          <div className="module-group">
+            <div className="featured-room-card featured-room-card-highlight">
+              <div className="featured-room-copy">
+                <div className="featured-room-meta">
+                  <span className="pill-badge">{thaharahSection.eyebrow}</span>
+                  <span className="pill-badge tone-warning">PG Teks · Audio · Essay</span>
+                  <span className="muted">
+                    {getQuestionCount(thaharahSection.id)} soal · {thaharahSection.topics.length} topik
+                  </span>
+                </div>
+                <h3>{thaharahSection.title}</h3>
+                <p>{thaharahSection.description}</p>
               </div>
-              <h3>{mainSection.title}</h3>
-              <p>{mainSection.description}</p>
+              <button type="button" className="primary-button" onClick={() => onSelect(thaharahSection.id)}>
+                Buka daftar topik <ArrowRight size={16} />
+              </button>
             </div>
-            <button type="button" className="primary-button" onClick={() => onSelect(mainSection.id)}>
-              Buka daftar topik <ArrowRight size={16} />
-            </button>
+
+            <div className="topic-shortcuts-grid">
+              {(thaharahSection.topics || []).map((topicName, index) => {
+                const topicItems = thaharahQuestions.filter((q) => q.topic === topicName);
+                const count = topicItems.length;
+                const meta = getTopicMeta(THAHARAH_SECTION_ID, topicName, index, count);
+                const hasDraft = progress.drafts?.some((d) => d.sectionId === THAHARAH_SECTION_ID && d.topic === topicName);
+                const isStarting = startingTopicKey === `${THAHARAH_SECTION_ID}:${topicName}`;
+                return (
+                  <button
+                    key={`${THAHARAH_SECTION_ID}-${topicName}`}
+                    type="button"
+                    className="topic-shortcut-card"
+                    disabled={isStarting}
+                    onClick={() => onStartTopic(topicName, THAHARAH_SECTION_ID)}
+                  >
+                    <div className="topic-shortcut-top">
+                      <span className="pill-badge">{meta.badge}</span>
+                      <span className="muted">{count ? `${count} soal` : 'Hal. 25–26'}</span>
+                    </div>
+                    <div className="topic-shortcut-body">
+                      <h4>{topicName}</h4>
+                      <p>{meta.summary}</p>
+                    </div>
+                    <span className="topic-shortcut-cta">
+                      {isStarting ? (
+                        <>
+                          <LoaderCircle className="saving-spinner" size={15} /> Memuat soal…
+                        </>
+                      ) : (
+                        <>
+                          {hasDraft ? `Lanjutkan ${topicName}` : meta.cta} <ArrowRight size={15} />
+                        </>
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
 
-        <div className="topic-shortcuts-grid">
-          {(mainSection?.topics || []).map((topicName, index) => {
-            const count = sectionQuestions.filter((q) => q.topic === topicName).length;
-            const meta = TOPIC_META[topicName] || {
-              badge: `0${index + 1}`,
-              summary: `${count} soal latihan terstruktur`,
-              cta: `Mulai ${topicName}`,
-            };
-            const hasDraft = progress.drafts?.some((d) => d.sectionId === ALL_SECTION_ID && d.topic === topicName);
-            return (
-              <button
-                key={topicName}
-                type="button"
-                className="topic-shortcut-card"
-                onClick={() => onStartTopic(topicName)}
-              >
-                <div className="topic-shortcut-top">
-                  <span className="pill-badge">{meta.badge}</span>
-                  <span className="muted">{count} soal</span>
+        {mainSection && (
+          <div className="module-group">
+            <div className="featured-room-card">
+              <div className="featured-room-copy">
+                <div className="featured-room-meta">
+                  <span className="pill-badge">{mainSection.eyebrow}</span>
+                  <span className="muted">
+                    {getQuestionCount(mainSection.id)} soal · {mainSection.topics.length} topik
+                  </span>
                 </div>
-                <div className="topic-shortcut-body">
-                  <h4>{topicName}</h4>
-                  <p>{meta.summary}</p>
-                </div>
-                <span className="topic-shortcut-cta">
-                  {hasDraft ? `Lanjutkan ${topicName}` : meta.cta} <ArrowRight size={15} />
-                </span>
+                <h3>{mainSection.title}</h3>
+                <p>{mainSection.description}</p>
+              </div>
+              <button type="button" className="secondary-button" onClick={() => onSelect(mainSection.id)}>
+                Buka daftar topik <ArrowRight size={16} />
               </button>
-            );
-          })}
-        </div>
+            </div>
+
+            <div className="topic-shortcuts-grid">
+              {(mainSection.topics || []).map((topicName, index) => {
+                const count = mainQuestions.filter((q) => q.topic === topicName).length;
+                const meta = getTopicMeta(ALL_SECTION_ID, topicName, index, count);
+                const hasDraft = progress.drafts?.some((d) => d.sectionId === ALL_SECTION_ID && d.topic === topicName);
+                return (
+                  <button
+                    key={`${ALL_SECTION_ID}-${topicName}`}
+                    type="button"
+                    className="topic-shortcut-card"
+                    onClick={() => onStartTopic(topicName, ALL_SECTION_ID)}
+                  >
+                    <div className="topic-shortcut-top">
+                      <span className="pill-badge">{meta.badge}</span>
+                      <span className="muted">{count} soal</span>
+                    </div>
+                    <div className="topic-shortcut-body">
+                      <h4>{topicName}</h4>
+                      <p>{meta.summary}</p>
+                    </div>
+                    <span className="topic-shortcut-cta">
+                      {hasDraft ? `Lanjutkan ${topicName}` : meta.cta} <ArrowRight size={15} />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </section>
     </div>
   );
 }
 
-function Topics({ sectionId, progress, onBack, onStart }) {
+function Topics({ sectionId, progress, remoteStatus, onRetryLoad, onBack, onStart }) {
   const section = sections.find((s) => s.id === sectionId) || sections[0];
+  const remote = isRemoteSection(section.id);
+  const remoteLoaded = !remote || isRemoteSectionLoaded(section.id);
   const sectionQuestions = getQuestionsForSection(section.id);
   const topics = getTopics(section.id);
 
@@ -1191,36 +1388,59 @@ function Topics({ sectionId, progress, onBack, onStart }) {
         <p>Pilih satu pelajaran untuk mulai. Kamu bebas menentukan urutannya.</p>
       </div>
 
-      <div className="topic-list">
-        {topics.map((t, index) => {
-          const count = sectionQuestions.filter((q) => q.topic === t).length;
-          const savedDraft = progress.drafts?.find((d) => d.sectionId === section.id && d.topic === t);
-          return (
-            <button type="button" className="topic-card" key={t} onClick={() => onStart(t)}>
-              <div className="topic-card-left">
-                <span className="topic-index">{String(index + 1).padStart(2, '0')}</span>
-                <span className="topic-card-copy">
-                  <b>{t}</b>
-                  <small>
-                    {count} soal · latihan bertahap
-                    {savedDraft ? ` · Draft aktif (soal ${savedDraft.index + 1}/${savedDraft.questions.length})` : ''}
-                  </small>
+      {remote && !remoteLoaded && remoteStatus.loading ? (
+        <div className="remote-state-card" role="status" aria-live="polite">
+          <LoaderCircle className="saving-spinner" size={22} />
+          <div>
+            <b>Memuat soal dari Google Drive…</b>
+            <p className="muted">Menyiapkan 22 soal Halaman 25–26 (PG teks, PG audio, dan essay).</p>
+          </div>
+        </div>
+      ) : remote && !remoteLoaded && remoteStatus.error ? (
+        <div className="remote-state-card remote-state-error" role="alert">
+          <CircleHelp size={22} />
+          <div className="remote-state-copy">
+            <b>Gagal memuat modul latihan</b>
+            <p>{remoteStatus.error}</p>
+          </div>
+          <button type="button" className="secondary-button small-button" onClick={onRetryLoad}>
+            <RotateCcw size={15} /> Coba muat ulang
+          </button>
+        </div>
+      ) : (
+        <div className="topic-list">
+          {topics.map((t, index) => {
+            const topicItems = sectionQuestions.filter((q) => q.topic === t);
+            const savedDraft = progress.drafts?.find((d) => d.sectionId === section.id && d.topic === t);
+            return (
+              <button type="button" className="topic-card" key={t} onClick={() => onStart(t)}>
+                <div className="topic-card-left">
+                  <span className="topic-index">{String(index + 1).padStart(2, '0')}</span>
+                  <span className="topic-card-copy">
+                    <b>{t}</b>
+                    <small>
+                      {describeTopicBreakdown(topicItems)}
+                      {savedDraft ? ` · Draft aktif (soal ${savedDraft.index + 1}/${savedDraft.questions.length})` : ''}
+                    </small>
+                  </span>
+                </div>
+                <span className={savedDraft ? 'primary-button small-button' : 'secondary-button small-button'}>
+                  {savedDraft ? 'Lanjutkan' : 'Mulai latihan'} <ArrowRight size={15} />
                 </span>
-              </div>
-              <span className={savedDraft ? 'primary-button small-button' : 'secondary-button small-button'}>
-                {savedDraft ? 'Lanjutkan' : 'Mulai latihan'} <ArrowRight size={15} />
-              </span>
-            </button>
-          );
-        })}
-      </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       <div className="note-box">
         <CircleHelp size={18} />
         <p>
           <b>Tips belajar</b>
           <br />
-          Kerjakan dengan tenang. Setelah menjawab, baca penjelasan agar setiap soal menjadi bekal baru.
+          {section.id === THAHARAH_SECTION_ID
+            ? "Modul ini memuat soal PG teks bahasa Arab, PG audio (A–D dengan transkrip muraja'ah setelah kirim), dan essay dengan kunci rujukan untuk evaluasi mandiri."
+            : 'Kerjakan dengan tenang. Setelah menjawab, baca penjelasan agar setiap soal menjadi bekal baru.'}
         </p>
       </div>
     </div>
@@ -1229,9 +1449,21 @@ function Topics({ sectionId, progress, onBack, onStart }) {
 
 function Quiz({ session, draftDirty, saving, onNavigate, onAnswer, onSubmit, onNext, onSave, onBack }) {
   const q = session.questions[session.index];
-  const isCorrect = session.selected === q.answer;
-  const answeredCount = session.answers.filter(isAnswered).length;
+  const questionType = q.type || 'mcq_text';
+  const isAudio = questionType === 'mcq_audio';
+  const isEssay = isEssayQuestion(q);
+  const isCorrect = !isEssay && session.selected === q.answer;
+  const answeredCount = session.answers.filter((ans, idx) => isAnswered(ans, session.questions[idx])).length;
+  const canSubmit = isAnswered(session.selected, q);
   const progressPct = (answeredCount / session.questions.length) * 100;
+  const promptRtl = isArabicDominant(q.prompt);
+  const explanationRtl = isArabicDominant(q.explanation);
+  const modelAnswerRtl = isArabicDominant(q.modelAnswer);
+  const [audioError, setAudioError] = useState(false);
+
+  useEffect(() => {
+    setAudioError(false);
+  }, [q.id]);
 
   return (
     <>
@@ -1242,7 +1474,7 @@ function Quiz({ session, draftDirty, saving, onNavigate, onAnswer, onSubmit, onN
               <ArrowLeft size={15} /> Keluar
             </button>
             <span className="quiz-label">
-              {session.questions.length} soal · {q.topic}
+              {getSectionShortLabel(session.sectionId)} · {session.questions.length} soal · {q.topic}
             </span>
           </div>
           <div className="focus-topbar-right">
@@ -1264,49 +1496,207 @@ function Quiz({ session, draftDirty, saving, onNavigate, onAnswer, onSubmit, onN
           <div className="question-wrap">
             <div className="question-meta">
               <span className="pill-badge">{q.title}</span>
+              {q.type === 'mcq_audio' && (
+                <span className="pill-badge tone-neutral">
+                  <Volume2 size={13} /> PG Audio
+                </span>
+              )}
+              {q.type === 'essay' && (
+                <span className="pill-badge tone-warning">
+                  <PenLine size={13} /> Essay
+                </span>
+              )}
+              {q.type === 'mcq_text' && <span className="pill-badge tone-neutral">PG Teks</span>}
               {q.chapter && <span className="chapter">{q.chapter}</span>}
             </div>
 
-            <h1>{q.prompt}</h1>
+            <h1 className={promptRtl ? 'prompt-rtl' : ''} dir={promptRtl ? 'rtl' : 'ltr'}>
+              {q.prompt}
+            </h1>
 
-            {q.arabic && (
+            {q.arabic && q.arabic.trim() && (
               <div className="arabic-question" dir="rtl">
                 {q.arabic}
               </div>
             )}
 
-            <div className="options">
-              {q.options.map((option, i) => {
-                let state = '';
-                if (session.submitted && i === q.answer) state = 'correct';
-                if (session.submitted && i === session.selected && i !== q.answer) state = 'wrong';
-                return (
-                  <button
-                    type="button"
-                    className={`option ${state} ${session.selected === i ? 'selected' : ''}`}
-                    key={option}
-                    onClick={() => !session.submitted && onAnswer(i)}
-                    disabled={session.submitted}
-                  >
-                    <span className="option-letter">{String.fromCharCode(65 + i)}</span>
-                    <span>{option}</span>
-                    {state === 'correct' && <Check className="option-state" size={18} />}
-                    {state === 'wrong' && <X className="option-state" size={18} />}
-                  </button>
-                );
-              })}
-            </div>
-
-            {session.submitted ? (
-              <div className={`feedback ${isCorrect ? 'positive' : 'negative'}`}>
-                <span className="feedback-icon">{isCorrect ? <Check size={17} /> : <CircleHelp size={17} />}</span>
-                <div>
-                  <b>{isCorrect ? 'Jawaban benar.' : 'Belum tepat.'}</b>
-                  <p>{q.explanation}</p>
+            {isAudio && (
+              <div className="audio-card">
+                <div className="audio-card-head">
+                  <span className="audio-card-label">
+                    <Volume2 size={16} aria-hidden="true" />
+                    Rekaman Soal &amp; Pilihan (A–D)
+                  </span>
+                  <span className="muted">Putar audio lalu pilih A, B, C, atau D</span>
                 </div>
+                <audio
+                  key={q.id}
+                  className="audio-player"
+                  controls
+                  preload="none"
+                  src={`/api/drive-audio?id=${encodeURIComponent(q.audioDriveId || '')}`}
+                  onError={() => setAudioError(true)}
+                >
+                  Browser kamu tidak mendukung pemutar audio.
+                </audio>
+                {audioError && (
+                  <p className="audio-error" role="alert">
+                    Audio tidak dapat dimuat saat ini. Periksa koneksi lalu coba putar ulang.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {isEssay ? (
+              <div className="essay-box">
+                <label className="essay-label" htmlFor={`essay-input-${q.id}`}>
+                  Jawaban uraian
+                </label>
+                <textarea
+                  id={`essay-input-${q.id}`}
+                  className={`essay-input ${session.submitted ? 'submitted' : ''}`}
+                  dir="rtl"
+                  rows={5}
+                  value={typeof session.selected === 'string' ? session.selected : ''}
+                  onChange={(event) => !session.submitted && onAnswer(event.target.value)}
+                  readOnly={session.submitted}
+                  placeholder="اُكْتُبْ إِجَابَتَكَ هُنَا…"
+                />
+              </div>
+            ) : isAudio ? (
+              <div className="options options-audio-grid" role="group" aria-label="Pilihan jawaban A sampai D">
+                {(q.options?.length ? q.options : ['A', 'B', 'C', 'D']).map((option, i) => {
+                  let state = '';
+                  if (session.submitted && i === q.answer) state = 'correct';
+                  if (session.submitted && i === session.selected && i !== q.answer) state = 'wrong';
+                  const letter = String.fromCharCode(65 + i);
+                  return (
+                    <button
+                      type="button"
+                      className={`option option-audio ${state} ${session.selected === i ? 'selected' : ''}`}
+                      key={`${q.id}-${letter}`}
+                      onClick={() => !session.submitted && onAnswer(i)}
+                      disabled={session.submitted}
+                      aria-pressed={session.selected === i}
+                    >
+                      <span className="option-audio-letter">{option || letter}</span>
+                      {state === 'correct' && <Check className="option-state-inline" size={18} />}
+                      {state === 'wrong' && <X className="option-state-inline" size={18} />}
+                    </button>
+                  );
+                })}
               </div>
             ) : (
-              <p className="answer-hint">Pilih satu jawaban yang paling tepat.</p>
+              <div className="options">
+                {(q.options || []).map((option, i) => {
+                  let state = '';
+                  if (session.submitted && i === q.answer) state = 'correct';
+                  if (session.submitted && i === session.selected && i !== q.answer) state = 'wrong';
+                  const optionRtl = isArabicDominant(option);
+                  return (
+                    <button
+                      type="button"
+                      className={`option ${optionRtl ? 'option-rtl' : ''} ${state} ${session.selected === i ? 'selected' : ''}`}
+                      key={`${q.id}-${i}`}
+                      onClick={() => !session.submitted && onAnswer(i)}
+                      disabled={session.submitted}
+                    >
+                      <span className="option-letter">{String.fromCharCode(65 + i)}</span>
+                      <span
+                        className={`option-text ${optionRtl ? 'arabic-option-text' : ''}`}
+                        dir={optionRtl ? 'rtl' : 'ltr'}
+                      >
+                        {option}
+                      </span>
+                      {state === 'correct' && <Check className="option-state" size={18} />}
+                      {state === 'wrong' && <X className="option-state" size={18} />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {session.submitted ? (
+              isEssay ? (
+                <section className="model-answer-card" aria-label="Kunci atau jawaban rujukan">
+                  <div className="model-answer-head">
+                    <span className="feedback-icon model-answer-icon">
+                      <BookOpen size={17} />
+                    </span>
+                    <div>
+                      <b>Kunci / Jawaban Rujukan</b>
+                      <p className="muted">Bandingkan jawabanmu dengan rujukan berikut untuk evaluasi mandiri.</p>
+                    </div>
+                  </div>
+                  <div
+                    className={`model-answer-body ${modelAnswerRtl ? 'arabic-copy' : ''}`}
+                    dir={modelAnswerRtl ? 'rtl' : 'ltr'}
+                  >
+                    {q.modelAnswer}
+                  </div>
+                </section>
+              ) : (
+                <>
+                  <div className={`feedback ${isCorrect ? 'positive' : 'negative'}`}>
+                    <span className="feedback-icon">{isCorrect ? <Check size={17} /> : <CircleHelp size={17} />}</span>
+                    <div className="feedback-body">
+                      <b>{isCorrect ? 'Jawaban benar.' : 'Belum tepat.'}</b>
+                      <p className={explanationRtl ? 'arabic-copy' : ''} dir={explanationRtl ? 'rtl' : 'ltr'}>
+                        {q.explanation}
+                      </p>
+                    </div>
+                  </div>
+
+                  {isAudio && (q.audioScript || (Array.isArray(q.optionTranscripts) && q.optionTranscripts.length > 0)) && (
+                    <section className="murajaah-card" aria-label="Transkrip muraja'ah">
+                      <div className="murajaah-header">
+                        <p className="eyebrow">
+                          <BookOpen size={13} /> TRANSKRIP MURAJA'AH
+                        </p>
+                        <span className="muted">Teks rekaman soal &amp; opsi A–D</span>
+                      </div>
+                      {q.audioScript && (
+                        <div className="murajaah-script">
+                          <span className="murajaah-label">Naskah soal</span>
+                          <p className="arabic-copy" dir="rtl">
+                            {q.audioScript}
+                          </p>
+                        </div>
+                      )}
+                      {Array.isArray(q.optionTranscripts) && q.optionTranscripts.length > 0 && (
+                        <div className="murajaah-options">
+                          <span className="murajaah-label">Transkrip pilihan</span>
+                          <div className="murajaah-option-list">
+                            {q.optionTranscripts.map((transcript, idx) => {
+                              const isAnswer = idx === q.answer;
+                              const isChosenWrong = idx === session.selected && !isAnswer;
+                              return (
+                                <div
+                                  key={`${q.id}-transcript-${idx}`}
+                                  className={`murajaah-option ${isAnswer ? 'is-answer' : ''} ${isChosenWrong ? 'is-chosen-wrong' : ''}`}
+                                >
+                                  <span className="option-letter">{String.fromCharCode(65 + idx)}</span>
+                                  <span className="arabic-copy" dir="rtl">
+                                    {transcript}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </section>
+                  )}
+                </>
+              )
+            ) : (
+              <p className="answer-hint">
+                {isEssay
+                  ? 'Ketik jawaban uraianmu, lalu kirim untuk melihat kunci rujukan.'
+                  : isAudio
+                  ? 'Putar rekaman audio lalu pilih satu huruf jawaban (A, B, C, atau D).'
+                  : 'Pilih satu jawaban yang paling tepat.'}
+              </p>
             )}
 
             <div className="quiz-actions">
@@ -1322,8 +1712,8 @@ function Quiz({ session, draftDirty, saving, onNavigate, onAnswer, onSubmit, onN
               </button>
 
               {!session.submitted ? (
-                <button type="button" className="primary-button" disabled={session.selected === null} onClick={onSubmit}>
-                  Periksa jawaban <ArrowRight size={16} />
+                <button type="button" className="primary-button" disabled={!canSubmit} onClick={onSubmit}>
+                  {isEssay ? 'Kirim jawaban' : 'Periksa jawaban'} <ArrowRight size={16} />
                 </button>
               ) : (
                 <button type="button" className="primary-button" onClick={onNext}>
@@ -1342,7 +1732,17 @@ function Quiz({ session, draftDirty, saving, onNavigate, onAnswer, onSubmit, onN
 
 function Result({ session, onHome, onRetry }) {
   const result = session.result;
-  const score = pct(result.correct, result.total);
+  const mcqTotal = typeof result.mcqTotal === 'number' ? result.mcqTotal : result.total;
+  const essayTotal = typeof result.essayTotal === 'number' ? result.essayTotal : 0;
+  const essayCompleted = typeof result.essayCompleted === 'number' ? result.essayCompleted : 0;
+  const score = mcqTotal > 0 ? pct(result.correct, mcqTotal) : 100;
+
+  const essayReviews = (session.questions || [])
+    .map((question, index) => ({
+      question,
+      answer: session.answers?.[index] || '',
+    }))
+    .filter(({ question }) => isEssayQuestion(question));
 
   return (
     <>
@@ -1364,25 +1764,88 @@ function Result({ session, onHome, onRetry }) {
           <h1>Barakallahu fiik.</h1>
           <p className="result-sub">Satu langkah kecil yang berarti dalam perjalanan belajar.</p>
 
-          <div className="score-card">
-            <div className="score-ring" style={{ '--score': `${score * 3.6}deg` }}>
-              <div>
-                <strong>{score}</strong>
-                <small>%</small>
+          {mcqTotal > 0 && (
+            <div className="score-card">
+              <div className="score-ring" style={{ '--score': `${score * 3.6}deg` }}>
+                <div>
+                  <strong>{score}</strong>
+                  <small>%</small>
+                </div>
+              </div>
+              <div className="score-copy">
+                <p className="eyebrow">
+                  {getSectionShortLabel(result.section)} · {result.topic}
+                </p>
+                <h2>
+                  {result.correct} dari {mcqTotal} {essayTotal > 0 ? 'soal PG benar' : 'jawaban benar'}
+                </h2>
+                <p>
+                  {score >= 80
+                    ? 'Pemahamanmu terlihat semakin kuat. Pertahankan ritmenya.'
+                    : 'Tidak apa-apa. Tinjau kembali penjelasan dan coba lagi.'}
+                </p>
               </div>
             </div>
-            <div className="score-copy">
-              <p className="eyebrow">{result.topic}</p>
-              <h2>
-                {result.correct} dari {result.total} jawaban benar
-              </h2>
-              <p>
-                {score >= 80
-                  ? 'Pemahamanmu terlihat semakin kuat. Pertahankan ritmenya.'
-                  : 'Tidak apa-apa. Tinjau kembali penjelasan dan coba lagi.'}
-              </p>
+          )}
+
+          {essayTotal > 0 && (
+            <div className="essay-summary-card">
+              <div className="essay-summary-head">
+                <span className="essay-summary-icon">
+                  <PenLine size={18} />
+                </span>
+                <div>
+                  <p className="eyebrow">SOAL ESSAY (EVALUASI MANDIRI)</p>
+                  <h3>
+                    {essayCompleted} dari {essayTotal} soal essay selesai dikerjakan
+                  </h3>
+                  <p className="muted">
+                    Soal essay tidak dinilai otomatis. Tinjau perbandingan jawabanmu dengan kunci rujukan di bawah ini.
+                  </p>
+                </div>
+              </div>
+
+              {essayReviews.length > 0 && (
+                <div className="essay-review-list">
+                  {essayReviews.map(({ question, answer }, index) => {
+                    const qPromptRtl = isArabicDominant(question.prompt);
+                    const modelRtl = isArabicDominant(question.modelAnswer);
+                    return (
+                      <article key={question.id} className="essay-review-item">
+                        <div className="essay-review-meta">
+                          <span className="pill-badge tone-warning">
+                            Essay {index + 1} · {question.title}
+                          </span>
+                        </div>
+                        <h4 className={qPromptRtl ? 'arabic-copy' : ''} dir={qPromptRtl ? 'rtl' : 'ltr'}>
+                          {question.prompt}
+                        </h4>
+                        {question.arabic && question.arabic.trim() && (
+                          <div className="arabic-question essay-review-arabic" dir="rtl">
+                            {question.arabic}
+                          </div>
+                        )}
+                        <div className="essay-review-columns">
+                          <div className="essay-review-pane">
+                            <span className="murajaah-label">Jawabanmu</span>
+                            <p className="arabic-copy" dir="rtl">
+                              {answer || '— Tidak diisi —'}
+                            </p>
+                          </div>
+                          <div className="essay-review-pane is-reference">
+                            <span className="murajaah-label">Kunci / Jawaban Rujukan</span>
+                            <p className={modelRtl ? 'arabic-copy' : ''} dir={modelRtl ? 'rtl' : 'ltr'}>
+                              {question.modelAnswer}
+                            </p>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-          </div>
+          )}
 
           <div className="result-actions">
             <button type="button" className="primary-button" onClick={onRetry}>

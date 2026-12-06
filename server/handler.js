@@ -2,10 +2,155 @@ import pg from 'pg';
 import { randomUUID, randomBytes, createHash, scryptSync, timingSafeEqual } from 'node:crypto';
 
 export const emptyProgress = () => ({ version: 1, sessions: [], wrongIds: [], drafts: [] });
+export const DEFAULT_DRIVE_QUIZ_URL = 'https://drive.google.com/uc?export=download&id=1e8EHq1JCkHtjoqqU30gcqiGKLCgLxCMf';
+const DRIVE_ID_RE = /^[a-zA-Z0-9_-]{10,80}$/;
+const DRIVE_QUIZ_TTL_MS = 300000;
+const DRIVE_MISS_REFRESH_MS = 60000;
+const driveQuizCache = new Map();
 let pool, ready;
 const hash = (s) => createHash('sha256').update(s).digest('hex');
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 const safeUser = ({ id, name, email, role }) => ({ id, name, email, role });
+
+function getDriveQuizUrl() {
+  return (process.env.DRIVE_QUIZ_H25_26_URL || '').trim() || DEFAULT_DRIVE_QUIZ_URL;
+}
+
+async function loadDriveQuizPayload(quizUrl, { force = false } = {}) {
+  const now = Date.now();
+  const cached = driveQuizCache.get(quizUrl);
+  if (!force && cached && now - cached.fetchedAt < DRIVE_QUIZ_TTL_MS) {
+    return cached;
+  }
+  let upstream;
+  try {
+    upstream = await fetch(quizUrl, {
+      redirect: 'follow',
+      headers: { Accept: 'application/json, */*' },
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch {
+    fail('Gagal menghubungi Google Drive untuk memuat soal.', 502);
+  }
+  if (!upstream.ok) {
+    fail('Gagal mengambil data soal dari Google Drive.', 502);
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(await upstream.text());
+  } catch {
+    fail('Format JSON soal dari Google Drive tidak valid.', 502);
+  }
+  if (
+    !parsed ||
+    typeof parsed !== 'object' ||
+    !parsed.section ||
+    typeof parsed.section.id !== 'string' ||
+    !Array.isArray(parsed.questions) ||
+    parsed.questions.length === 0 ||
+    parsed.questions.some((q) => !q || typeof q.id !== 'string' || typeof q.topic !== 'string')
+  ) {
+    fail('Struktur data soal dari Google Drive tidak valid.', 502);
+  }
+  const audioIds = new Set();
+  for (const question of parsed.questions) {
+    if (typeof question.audioDriveId === 'string' && DRIVE_ID_RE.test(question.audioDriveId)) {
+      audioIds.add(question.audioDriveId);
+    }
+  }
+  const entry = {
+    data: parsed,
+    rawJson: JSON.stringify(parsed),
+    audioIds,
+    fetchedAt: now,
+  };
+  driveQuizCache.set(quizUrl, entry);
+  return entry;
+}
+
+async function handleDriveQuiz(req, res, send) {
+  if (!['GET', 'HEAD'].includes(req.method)) return send({ error: 'Metode tidak diizinkan.' }, 405);
+  const entry = await loadDriveQuizPayload(getDriveQuizUrl());
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  res.statusCode = 200;
+  if (req.method === 'HEAD') return res.end();
+  res.end(entry.rawJson);
+}
+
+async function handleDriveAudio(req, res, send, parsedUrl) {
+  if (!['GET', 'HEAD'].includes(req.method)) return send({ error: 'Metode tidak diizinkan.' }, 405);
+  const id = parsedUrl.searchParams.get('id') || '';
+  if (!DRIVE_ID_RE.test(id)) return send({ error: 'Parameter id audio tidak valid.' }, 400);
+
+  const quizUrl = getDriveQuizUrl();
+  let quiz = await loadDriveQuizPayload(quizUrl);
+  if (!quiz.audioIds.has(id) && Date.now() - quiz.fetchedAt > DRIVE_MISS_REFRESH_MS) {
+    quiz = await loadDriveQuizPayload(quizUrl, { force: true });
+  }
+  if (!quiz.audioIds.has(id)) {
+    return send({ error: 'ID audio tidak terdaftar pada modul kuis.' }, 403);
+  }
+
+  const headers = {};
+  if (req.headers.range) headers.Range = req.headers.range;
+  const audioUrl = `https://drive.google.com/uc?export=download&id=${encodeURIComponent(id)}`;
+  let upstream;
+  try {
+    upstream = await fetch(audioUrl, {
+      method: req.method === 'HEAD' ? 'HEAD' : 'GET',
+      headers,
+      redirect: 'follow',
+      signal: AbortSignal.timeout(20000),
+    });
+  } catch {
+    fail('Gagal menghubungi Google Drive untuk memuat audio.', 502);
+  }
+
+  if (!upstream.ok && upstream.status !== 206) {
+    await upstream.body?.cancel?.();
+    return send({ error: 'Audio tidak tersedia dari Google Drive.' }, upstream.status === 404 ? 404 : 502);
+  }
+
+  const upstreamType = (upstream.headers.get('content-type') || '').toLowerCase();
+  if (upstreamType.startsWith('text/html')) {
+    await upstream.body?.cancel?.();
+    return send({ error: 'Respons audio dari Google Drive tidak valid.' }, 502);
+  }
+
+  res.statusCode = upstream.status;
+  res.setHeader('Content-Type', 'audio/mpeg');
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  const contentLength = upstream.headers.get('content-length');
+  if (contentLength) res.setHeader('Content-Length', contentLength);
+  const contentRange = upstream.headers.get('content-range');
+  if (contentRange) res.setHeader('Content-Range', contentRange);
+  const etag = upstream.headers.get('etag');
+  if (etag) res.setHeader('ETag', etag);
+
+  if (req.method === 'HEAD' || !upstream.body) {
+    await upstream.body?.cancel?.();
+    res.end();
+    return;
+  }
+
+  const reader = upstream.body.getReader();
+  const onClose = () => { reader.cancel().catch(() => {}); };
+  res.once('close', onClose);
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done || res.destroyed) break;
+      if (!res.write(Buffer.from(value))) {
+        await new Promise((resolve) => res.once('drain', resolve));
+      }
+    }
+  } finally {
+    res.off('close', onClose);
+    if (!res.writableEnded) res.end();
+  }
+}
 async function database() {
   const connectionString = process.env.DATABASE_URL_POOLED || process.env.DATABASE_URL || process.env.POSTGRES_URL;
   if (!connectionString) fail('Database belum dikonfigurasi. Isi DATABASE_URL pada server.', 503);
@@ -47,10 +192,13 @@ export default async function handler(req, res) {
   const token = /(?:^|;\s*)mumti_session=([a-f0-9]+)/.exec(req.headers.cookie || '')?.[1];
   const setCookie = (value, age) => res.setHeader('Set-Cookie', `mumti_session=${value}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${age}${process.env.VERCEL || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}`);
   try {
+    const parsedUrl = new URL(req.url, 'http://localhost');
+    const route = parsedUrl.pathname;
+    if (route === '/api/drive-quiz') return await handleDriveQuiz(req, res, send);
+    if (route === '/api/drive-audio') return await handleDriveAudio(req, res, send, parsedUrl);
     if (!['GET', 'POST'].includes(req.method)) return send({ error: 'Metode tidak diizinkan.' }, 405);
     if (req.method === 'POST' && req.headers.origin && new URL(req.headers.origin).host !== (req.headers['x-forwarded-host'] || req.headers.host)) fail('Asal permintaan tidak diizinkan.', 403);
     const db = await database();
-    const route = new URL(req.url, 'http://localhost').pathname;
     if (route === '/api/health' && req.method === 'GET') return send({ ok: true });
     if (route === '/api/auth' && req.method === 'POST') {
       const input = await readBody(req);
@@ -100,5 +248,11 @@ export default async function handler(req, res) {
       await client.query('UPDATE mumti_progress SET data=$2,updated_at=NOW() WHERE user_id=$1', [user.id, JSON.stringify(progress)]);
       await client.query('COMMIT'); return send({ progress });
     } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
-  } catch (e) { send({ error: e.status ? e.message : 'Koneksi database gagal. Coba kembali sebentar lagi.' }, e.status || 503); }
+  } catch (e) {
+    if (res.headersSent) {
+      if (!res.writableEnded) res.end();
+      return;
+    }
+    send({ error: e.status ? e.message : 'Koneksi database gagal. Coba kembali sebentar lagi.' }, e.status || 503);
+  }
 }

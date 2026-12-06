@@ -107,15 +107,113 @@ const pemahaman = q('pemahaman', 'Pelajaran & Pemahaman', [
 
 export const questions = [...nahwu, ...shorof, ...pemahaman];
 export const ALL_SECTION_ID = 'halaman-5-24';
+export const THAHARAH_SECTION_ID = 'halaman-25-26';
+
+const REMOTE_SECTION_ENDPOINTS = {
+  [THAHARAH_SECTION_ID]: '/api/drive-quiz',
+};
+const remoteSectionCache = new Map();
+const remoteSectionPromises = new Map();
+
 export const sections = [
   { id: ALL_SECTION_ID, eyebrow: 'LATIHAN UTAMA', title: 'Latihan halaman 5–24 (Muqoddimah)', description: '90 soal lengkap dari Nahwu, Shorof, dan Pelajaran & Pemahaman.', icon: '90', topics: ['Nahwu', 'Shorof', 'Pelajaran & Pemahaman'] },
+  { id: THAHARAH_SECTION_ID, eyebrow: 'KITAB ATH-THAHARAH', title: 'Latihan halaman 25–26 (Kitab ath-Thaharah)', description: '22 soal lengkap Nahwu, Shorof, dan Pelajaran & Pemahaman (PG teks bahasa Arab, PG audio penuh A–D, dan essay) dari halaman 25–26.', icon: '22', topics: ['Nahwu', 'Shorof', 'Pelajaran & Pemahaman'], remote: true, expectedCount: 22 },
   { id: 'nahwu', eyebrow: 'Bagian 01', title: '30 Soal Nahwu', description: 'Latihan i\'rab dan pemahaman struktur bahasa Arab dari halaman 5–24.', icon: 'نحو', topics: ['Nahwu'] },
   { id: 'shorof', eyebrow: 'Bagian 02', title: '30 Soal Shorof', description: 'Latihan akar kata, wazan, bina, dan perubahan bentuk kata.', icon: 'صرف', topics: ['Shorof'] },
   { id: 'pemahaman', eyebrow: 'Bagian 03', title: '30 Soal Pemahaman', description: 'Uji pelajaran, sejarah kitab, dan pemahaman materi Syarh al-Mumti’.', icon: 'علم', topics: ['Pelajaran & Pemahaman'] }
 ];
-export const getQuestionsForSection = (sectionId) => sectionId === ALL_SECTION_ID ? questions : questions.filter((item) => item.section === sectionId);
-export const getTopics = (sectionId) => [...new Set(getQuestionsForSection(sectionId).map((item) => item.topic))];
-export const getQuestionCount = (sectionId) => getQuestionsForSection(sectionId).length;
+
+export const isRemoteSection = (sectionId) => Boolean(REMOTE_SECTION_ENDPOINTS[sectionId]);
+export const isRemoteSectionLoaded = (sectionId) => remoteSectionCache.has(sectionId);
+
+export async function loadRemoteSection(sectionId, { force = false } = {}) {
+  if (!isRemoteSection(sectionId)) {
+    return {
+      section: sections.find((item) => item.id === sectionId) || null,
+      questions: getQuestionsForSection(sectionId),
+    };
+  }
+  if (!force && remoteSectionCache.has(sectionId)) {
+    return remoteSectionCache.get(sectionId);
+  }
+  if (!force && remoteSectionPromises.has(sectionId)) {
+    return remoteSectionPromises.get(sectionId);
+  }
+
+  const endpoint = REMOTE_SECTION_ENDPOINTS[sectionId];
+  const promise = (async () => {
+    let response;
+    try {
+      response = await fetch(endpoint, { credentials: 'same-origin' });
+    } catch {
+      throw new Error('Tidak dapat mengambil soal dari server. Periksa koneksi internet lalu coba lagi.');
+    }
+    let payload;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new Error('Respon data soal dari server tidak valid.');
+    }
+    if (!response.ok) {
+      throw new Error(payload?.error || 'Gagal memuat soal latihan dari Google Drive.');
+    }
+    if (!payload || !Array.isArray(payload.questions) || payload.questions.length === 0) {
+      throw new Error('Format data soal dari Google Drive tidak valid.');
+    }
+
+    const normalizedQuestions = payload.questions.map((item) => ({
+      ...item,
+      section: item.section || sectionId,
+      options: Array.isArray(item.options) ? item.options : [],
+    }));
+    const existingSection = sections.find((item) => item.id === sectionId);
+    const mergedSection = {
+      ...(existingSection || {}),
+      ...(payload.section || {}),
+      id: sectionId,
+      remote: true,
+      expectedCount: normalizedQuestions.length,
+      icon: String(normalizedQuestions.length),
+      topics: Array.isArray(payload.section?.topics) && payload.section.topics.length
+        ? payload.section.topics
+        : [...new Set(normalizedQuestions.map((item) => item.topic))],
+    };
+
+    const entry = { section: mergedSection, questions: normalizedQuestions };
+    remoteSectionCache.set(sectionId, entry);
+    const idx = sections.findIndex((item) => item.id === sectionId);
+    if (idx !== -1) sections[idx] = mergedSection;
+    return entry;
+  })().finally(() => {
+    remoteSectionPromises.delete(sectionId);
+  });
+
+  remoteSectionPromises.set(sectionId, promise);
+  return promise;
+}
+
+export const getQuestionsForSection = (sectionId) => {
+  if (sectionId === ALL_SECTION_ID) return questions;
+  if (remoteSectionCache.has(sectionId)) return remoteSectionCache.get(sectionId).questions;
+  return questions.filter((item) => item.section === sectionId);
+};
+
+export const getTopics = (sectionId) => {
+  const loadedTopics = [...new Set(getQuestionsForSection(sectionId).map((item) => item.topic))];
+  if (loadedTopics.length > 0) return loadedTopics;
+  return sections.find((item) => item.id === sectionId)?.topics || [];
+};
+
+export const getQuestionCount = (sectionId) => {
+  const count = getQuestionsForSection(sectionId).length;
+  if (count > 0) return count;
+  return sections.find((item) => item.id === sectionId)?.expectedCount || 0;
+};
+
+export const getAllLoadedQuestions = () => [
+  ...questions,
+  ...Array.from(remoteSectionCache.values()).flatMap((entry) => entry.questions),
+];
 
 export function refreshDraftQuestions(draft) {
   const currentQuestions = new Map(getQuestionsForSection(draft.sectionId).map((question) => [question.id, question]));
