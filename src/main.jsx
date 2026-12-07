@@ -41,10 +41,13 @@ import {
 import { authenticate, clearAuth, emptyProgress, loadAuth, loadProgress, updateProgress } from './storage';
 import {
   buildQuizResult,
+  buildSessionFromResult,
+  cancelEditQuizAnswer,
   goToQuestion,
   isAnswered,
   isEssayQuestion,
   nextUnansweredIndex,
+  reopenQuizAnswer,
   restoreQuizSession,
   selectQuizAnswer,
   submitQuizAnswer,
@@ -109,37 +112,43 @@ function parseRouteHash(rawHash) {
 
 const TOPIC_META_DEFAULT = {
   Nahwu: {
-    badge: '01 · نَحْوٌ',
-    summary: "Latihan i'rab dan pemahaman struktur kalimat bahasa Arab hal. 5–24",
-    cta: 'Mulai latihan Nahwu',
+    num: '01',
+    arabic: 'نَحْوٌ',
+    summary: "Latihan i'rab dan struktur kalimat bahasa Arab hal. 5–24.",
+    cta: 'Mulai Nahwu',
   },
   Shorof: {
-    badge: '02 · صَرْفٌ',
-    summary: 'Latihan akar kata, wazan, bina, dan perubahan bentuk kata hal. 5–24',
-    cta: 'Mulai latihan Shorof',
+    num: '02',
+    arabic: 'صَرْفٌ',
+    summary: 'Latihan akar kata, wazan, bina, dan perubahan bentuk kata hal. 5–24.',
+    cta: 'Mulai Shorof',
   },
   'Pelajaran & Pemahaman': {
-    badge: '03 · عِلْمٌ',
-    summary: "Uji pelajaran, sejarah kitab, dan pemahaman materi Syarh al-Mumti'",
-    cta: 'Mulai pemahaman',
+    num: '03',
+    arabic: 'عِلْمٌ',
+    summary: "Uji pelajaran, sejarah kitab, dan pemahaman materi Syarh al-Mumti'.",
+    cta: 'Mulai Pemahaman',
   },
 };
 
 const TOPIC_META_THAHARAH = {
   Nahwu: {
-    badge: '01 · نَحْوٌ',
-    summary: "PG teks Arab, PG audio A–D, dan essay i'rab Kitab ath-Thaharah (hal. 25–26)",
-    cta: 'Mulai Nahwu hal. 25–26',
+    num: '01',
+    arabic: 'نَحْوٌ',
+    summary: "Latihan i'rab dan kaidah kalimat pada teks Kitab ath-Thaharah.",
+    cta: 'Mulai Nahwu',
   },
   Shorof: {
-    badge: '02 · صَرْفٌ',
-    summary: 'PG teks Arab, PG audio A–D, dan essay shorof Kitab ath-Thaharah (hal. 25–26)',
-    cta: 'Mulai Shorof hal. 25–26',
+    num: '02',
+    arabic: 'صَرْفٌ',
+    summary: 'Latihan tasrif, wazan, dan perubahan bentuk kata bab ath-Thaharah.',
+    cta: 'Mulai Shorof',
   },
   'Pelajaran & Pemahaman': {
-    badge: '03 · عِلْمٌ',
-    summary: 'PG teks Arab, PG audio A–D, dan essay pemahaman Kitab ath-Thaharah',
-    cta: 'Mulai pemahaman hal. 25–26',
+    num: '03',
+    arabic: 'عِلْمٌ',
+    summary: 'Uji pemahaman fikih bersuci, hukum air, dan faedah syarah hal. 25–26.',
+    cta: 'Mulai Pemahaman',
   },
 };
 
@@ -147,11 +156,19 @@ const getTopicMeta = (sectionId, topicName, index, count) => {
   const table = sectionId === THAHARAH_SECTION_ID ? TOPIC_META_THAHARAH : TOPIC_META_DEFAULT;
   return (
     table[topicName] || {
-      badge: `0${index + 1}`,
-      summary: count ? `${count} soal latihan terstruktur` : 'Latihan terstruktur',
+      num: String(index + 1).padStart(2, '0'),
+      arabic: '',
+      summary: count ? `${count} soal latihan terstruktur.` : 'Latihan terstruktur.',
       cta: `Mulai ${topicName}`,
     }
   );
+};
+
+const formatDateShort = (iso) => {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
 };
 
 const describeTopicBreakdown = (items) => {
@@ -480,7 +497,7 @@ function App() {
   };
 
   const saveDraft = async (notify = true) => {
-    if (!session || pending.current || failed.current) return false;
+    if (!session || session.editingSessionId || pending.current || failed.current) return false;
     if (notify) setSaveNotification(null);
     try {
       await persist('draft', session);
@@ -498,6 +515,14 @@ function App() {
   };
 
   const exitQuiz = async () => {
+    if (session?.editingSessionId) {
+      setConfirmExit(false);
+      setDraftDirty(false);
+      setActiveNav('home');
+      setScreen('home');
+      closeMobileSidebar();
+      return;
+    }
     if (draftDirty) {
       const saved = await saveDraft(false);
       if (!saved) return;
@@ -509,20 +534,70 @@ function App() {
   };
 
   const finishQuiz = async (answers, quizQuestions) => {
+    const isEditingSaved = Boolean(session?.editingSessionId);
     const result = buildQuizResult({
-      sectionId,
-      topic,
+      sectionId: session?.sectionId || sectionId,
+      topic: session?.topic || topic,
       answers,
       questions: quizQuestions,
+      ...(isEditingSaved
+        ? {
+            id: session.editingSessionId,
+            date: session.originalDate || new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          }
+        : {}),
     });
     try {
       await persist('session', result);
       setDraftDirty(false);
-      setSession({ ...session, result, correct: result.correct });
+      setSession({
+        ...session,
+        answers,
+        editing: false,
+        editingSessionId: result.id,
+        originalDate: result.date,
+        result,
+        correct: result.correct,
+      });
+      setSaveNotification({
+        title: isEditingSaved ? 'Perubahan jawaban tersimpan' : 'Hasil latihan tersimpan',
+        description: isEditingSaved
+          ? 'Jawaban terbaru dan skor sudah diperbarui di database.'
+          : 'Jawabanmu tersimpan di database dan tetap bisa diedit kapan saja.',
+      });
       setScreen('result');
     } catch {
       /* Keep the quiz available for retry. */
     }
+  };
+
+  const editSavedSession = async (savedResult, initialIndex = 0, openForEdit = false) => {
+    if (!savedResult || !Array.isArray(savedResult.items) || !savedResult.items.length) return;
+    const loadedIds = new Set(getAllLoadedQuestions().map((q) => q.id));
+    const needsRemote =
+      savedResult.section === THAHARAH_SECTION_ID ||
+      savedResult.section === REVIEW_WRONG_SECTION_ID ||
+      savedResult.items.some((item) => !loadedIds.has(item.id));
+    if (needsRemote && !isRemoteSectionLoaded(THAHARAH_SECTION_ID)) {
+      setStartingTopicKey(`edit-${savedResult.id}`);
+      await ensureSectionLoaded(THAHARAH_SECTION_ID);
+      setStartingTopicKey('');
+    }
+    let nextSession = buildSessionFromResult(savedResult, getAllLoadedQuestions(), initialIndex);
+    if (!nextSession) {
+      setSyncError('Detail soal untuk sesi ini tidak ditemukan pada bank soal saat ini.');
+      return;
+    }
+    if (openForEdit) {
+      nextSession = reopenQuizAnswer(nextSession);
+    }
+    setSectionId(savedResult.section);
+    setTopic(savedResult.topic);
+    setSession(nextSession);
+    setDraftDirty(false);
+    setScreen('quiz');
+    closeMobileSidebar();
   };
 
   const resumeDraft = async (draft) => {
@@ -546,10 +621,18 @@ function App() {
 
   const answer = (value) => setSession((s) => selectQuizAnswer(s, value));
   const submitAnswer = () => setSession((s) => submitQuizAnswer(s));
+  const reopenAnswer = () => {
+    if (pending.current || failed.current) return;
+    setSession((s) => reopenQuizAnswer(s));
+  };
+  const cancelEditAnswer = () => {
+    if (pending.current || failed.current) return;
+    setSession((s) => cancelEditQuizAnswer(s));
+  };
   const navigateQuestion = (index) => {
     if (pending.current || failed.current) return;
     setSession((s) => goToQuestion(s, index));
-    setDraftDirty(true);
+    if (!session?.editingSessionId) setDraftDirty(true);
   };
 
   const nextQuestion = () => {
@@ -735,12 +818,21 @@ function App() {
                           setDraftDirty(false);
                           setSession((prev) =>
                             prev
-                              ? { ...prev, result: operation.value, correct: operation.value.correct }
+                              ? {
+                                  ...prev,
+                                  editing: false,
+                                  editingSessionId: operation.value.id,
+                                  originalDate: operation.value.date,
+                                  result: operation.value,
+                                  correct: operation.value.correct,
+                                }
                               : {
                                   sectionId: operation.value.section,
                                   topic: operation.value.topic,
                                   questions: [],
                                   answers: [],
+                                  editingSessionId: operation.value.id,
+                                  originalDate: operation.value.date,
                                   result: operation.value,
                                   correct: operation.value.correct,
                                 }
@@ -772,6 +864,7 @@ function App() {
             onSelect={startSelection}
             onStartTopic={(selectedTopic, targetId = ALL_SECTION_ID) => startQuiz(selectedTopic, targetId)}
             onReviewWrong={startReviewWrong}
+            onEditSession={(savedResult) => editSavedSession(savedResult)}
             onReset={() => setConfirmReset(true)}
             onResume={resumeDraft}
             onDeleteDraft={setDraftToDelete}
@@ -782,8 +875,9 @@ function App() {
           <Profile
             user={user}
             progress={progress}
-            startingReview={startingTopicKey === 'review-wrong'}
+            startingTopicKey={startingTopicKey}
             onReviewWrong={startReviewWrong}
+            onEditSession={(savedResult) => editSavedSession(savedResult)}
             onHome={goHome}
           />
         )}
@@ -830,11 +924,25 @@ function App() {
                 setDraftDirty(true);
               }
             }}
+            onReopen={reopenAnswer}
+            onCancelEdit={cancelEditAnswer}
             onNext={() => {
               if (!pending.current && !failed.current) nextQuestion();
             }}
             onSave={() => saveDraft()}
-            onBack={() => setConfirmExit(true)}
+            onSaveEdited={() => {
+              if (!pending.current && !failed.current) finishQuiz(session.answers, session.questions);
+            }}
+            onViewResult={() => {
+              if (!pending.current && !failed.current && session?.result) setScreen('result');
+            }}
+            onBack={() => {
+              if (session?.editingSessionId && !draftDirty && !session.editing) {
+                exitQuiz();
+              } else {
+                setConfirmExit(true);
+              }
+            }}
           />
         )}
 
@@ -842,7 +950,11 @@ function App() {
           <Result
             session={session}
             remainingWrongCount={progress.wrongIds?.length || 0}
+            startingTopicKey={startingTopicKey}
             onHome={goHome}
+            onEditAnswers={(questionIndex = 0, openForEdit = false) => {
+              if (session?.result) editSavedSession(session.result, questionIndex, openForEdit);
+            }}
             onRetry={() => {
               if (session?.sectionId === REVIEW_WRONG_SECTION_ID) startReviewWrong();
               else startQuiz(topic, sectionId);
@@ -857,10 +969,14 @@ function App() {
         <ConfirmDialog
           id="confirm-exit"
           icon={<LogOut size={20} />}
-          title="Keluar dari latihan?"
-          description="Progres yang belum disimpan akan disimpan sebelum kamu keluar."
-          cancelLabel="Tetap belajar"
-          confirmLabel="Keluar"
+          title={session?.editingSessionId ? 'Keluar dari mode edit?' : 'Keluar dari latihan?'}
+          description={
+            session?.editingSessionId
+              ? 'Perubahan jawaban yang belum disimpan ke database akan dibatalkan.'
+              : 'Progres yang belum disimpan akan disimpan sebelum kamu keluar.'
+          }
+          cancelLabel={session?.editingSessionId ? 'Lanjutkan edit' : 'Tetap belajar'}
+          confirmLabel={session?.editingSessionId ? 'Keluar tanpa simpan' : 'Keluar'}
           onCancel={() => setConfirmExit(false)}
           onConfirm={exitQuiz}
         />
@@ -1057,7 +1173,85 @@ function Sidebar({ open, activeNav, user, onClose, onHome, onProgress, onProfile
   );
 }
 
-function Profile({ user, progress, startingReview, onReviewWrong, onHome }) {
+function SessionHistoryList({ sessions, startingTopicKey, onEditSession, initialLimit = 5 }) {
+  const [expanded, setExpanded] = useState(false);
+  if (!sessions?.length) return null;
+
+  const visibleSessions = expanded || !initialLimit ? sessions : sessions.slice(0, initialLimit);
+  const hiddenCount = sessions.length - visibleSessions.length;
+
+  return (
+    <div className="history-cards">
+      {visibleSessions.map((item) => {
+        const mcqTotal = typeof item.mcqTotal === 'number' ? item.mcqTotal : item.total;
+        const essayTotal = typeof item.essayTotal === 'number' ? item.essayTotal : 0;
+        const hasEditableItems = Array.isArray(item.items) && item.items.length > 0;
+        const isLoading = startingTopicKey === `edit-${item.id}`;
+        const scoreLabel = mcqTotal > 0 ? `${pct(item.correct, mcqTotal)}%` : null;
+        const detailParts = [];
+        if (mcqTotal > 0) detailParts.push(`${item.correct}/${mcqTotal} ${essayTotal > 0 ? 'PG benar' : 'benar'}`);
+        if (essayTotal > 0) detailParts.push(`${item.essayCompleted ?? essayTotal}/${essayTotal} essay`);
+        const savedDate = formatDateShort(item.date);
+        if (savedDate) detailParts.push(savedDate);
+        if (item.updatedAt) {
+          const editedDate = formatDateShort(item.updatedAt);
+          if (editedDate) detailParts.push(`diedit ${editedDate}`);
+        }
+
+        return (
+          <div className="history-card" key={item.id}>
+            <div className="resume-card-info">
+              <span className={`history-score-box ${mcqTotal > 0 && pct(item.correct, mcqTotal) >= 80 ? 'is-high' : ''}`}>
+                {scoreLabel || <PenLine size={17} aria-hidden="true" />}
+              </span>
+              <span className="resume-card-copy">
+                <b>
+                  {item.topic}{' '}
+                  <span className="resume-section-tag">{getSectionShortLabel(item.section)}</span>
+                  {item.updatedAt && <span className="history-edited-tag">Diedit</span>}
+                </b>
+                <small>{detailParts.join(' · ')}</small>
+              </span>
+            </div>
+            <div className="resume-card-actions">
+              {hasEditableItems ? (
+                <button
+                  type="button"
+                  className="secondary-button small-button"
+                  disabled={isLoading}
+                  onClick={() => onEditSession(item)}
+                >
+                  {isLoading ? (
+                    <>
+                      <LoaderCircle className="saving-spinner" size={14} aria-hidden="true" /> Memuat…
+                    </>
+                  ) : (
+                    <>
+                      <PenLine size={14} aria-hidden="true" /> Edit jawaban
+                    </>
+                  )}
+                </button>
+              ) : (
+                <span className="pill-badge tone-neutral">Versi lama</span>
+              )}
+            </div>
+          </div>
+        );
+      })}
+
+      {hiddenCount > 0 && (
+        <div className="history-more-row">
+          <button type="button" className="secondary-button small-button" onClick={() => setExpanded(true)}>
+            Tampilkan semua riwayat ({sessions.length} sesi)
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Profile({ user, progress, startingTopicKey, onReviewWrong, onEditSession, onHome }) {
+  const startingReview = startingTopicKey === 'review-wrong';
   const gradedSessions = progress.sessions.filter((s) => s.mcqTotal !== 0);
   const gradedTotal = gradedSessions.reduce((sum, s) => sum + s.total, 0);
   const correct = gradedSessions.reduce((sum, s) => sum + s.correct, 0);
@@ -1143,7 +1337,7 @@ function Profile({ user, progress, startingReview, onReviewWrong, onHome }) {
             {last ? (
               <>
                 Latihan terakhir: <b>{last.topic}</b> ·{' '}
-                {new Date(last.date).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}
+                {new Date(last.updatedAt || last.date).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}
               </>
             ) : (
               'Belum ada sesi latihan. Mulai latihan pertamamu dari beranda.'
@@ -1151,6 +1345,24 @@ function Profile({ user, progress, startingReview, onReviewWrong, onHome }) {
           </span>
         </div>
       </section>
+
+      {progress.sessions.length > 0 && (
+        <section className="history-section">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow">TERSIMPAN DI DATABASE</p>
+              <h2>Riwayat jawaban</h2>
+            </div>
+            <p className="muted">Klik Edit jawaban untuk membuka dan memperbarui jawaban yang sudah dikirim.</p>
+          </div>
+          <SessionHistoryList
+            sessions={progress.sessions}
+            startingTopicKey={startingTopicKey}
+            onEditSession={onEditSession}
+            initialLimit={0}
+          />
+        </section>
+      )}
     </div>
   );
 }
@@ -1412,7 +1624,18 @@ function Login({ onLogin, initialError = '' }) {
   );
 }
 
-function Home({ progress, highlightProgress, startingTopicKey, onSelect, onStartTopic, onReviewWrong, onReset, onResume, onDeleteDraft }) {
+function Home({
+  progress,
+  highlightProgress,
+  startingTopicKey,
+  onSelect,
+  onStartTopic,
+  onReviewWrong,
+  onEditSession,
+  onReset,
+  onResume,
+  onDeleteDraft,
+}) {
   const last = progress.sessions[0];
   const gradedSessions = progress.sessions.filter((s) => s.mcqTotal !== 0);
   const total = gradedSessions.reduce((a, s) => a + s.correct, 0);
@@ -1507,13 +1730,31 @@ function Home({ progress, highlightProgress, startingTopicKey, onSelect, onStart
             </div>
           )}
           {last ? (
-            <div className="stat-tile last-session">
-              <b>
-                {last.topic}{' '}
-                <small>· {new Date(last.date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}</small>
-              </b>
-              <span>Terakhir latihan</span>
-            </div>
+            Array.isArray(last.items) && last.items.length > 0 ? (
+              <button
+                type="button"
+                className="stat-tile stat-tile-action last-session"
+                disabled={startingTopicKey === `edit-${last.id}`}
+                onClick={() => onEditSession(last)}
+              >
+                <b>
+                  {last.topic}{' '}
+                  <small>· {new Date(last.updatedAt || last.date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}</small>
+                </b>
+                <span>Terakhir latihan</span>
+                <span className="stat-tile-cta">
+                  {startingTopicKey === `edit-${last.id}` ? 'Memuat…' : 'Edit jawaban'} <ChevronRight size={14} aria-hidden="true" />
+                </span>
+              </button>
+            ) : (
+              <div className="stat-tile last-session">
+                <b>
+                  {last.topic}{' '}
+                  <small>· {new Date(last.date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}</small>
+                </b>
+                <span>Terakhir latihan</span>
+              </div>
+            )
           ) : (
             <button
               type="button"
@@ -1581,8 +1822,8 @@ function Home({ progress, highlightProgress, startingTopicKey, onSelect, onStart
         </div>
 
         {thaharahSection && (
-          <div className="module-group">
-            <div className="featured-room-card featured-room-card-highlight">
+          <div className="module-card module-card-highlight">
+            <div className="module-card-header">
               <div className="featured-room-copy">
                 <div className="featured-room-meta">
                   <span className="pill-badge">{thaharahSection.eyebrow}</span>
@@ -1594,7 +1835,7 @@ function Home({ progress, highlightProgress, startingTopicKey, onSelect, onStart
                 <h3>{thaharahSection.title}</h3>
                 <p>{thaharahSection.description}</p>
               </div>
-              <button type="button" className="primary-button" onClick={() => onSelect(thaharahSection.id)}>
+              <button type="button" className="primary-button featured-room-action" onClick={() => onSelect(thaharahSection.id)}>
                 Buka daftar topik <ArrowRight size={16} />
               </button>
             </div>
@@ -1615,7 +1856,15 @@ function Home({ progress, highlightProgress, startingTopicKey, onSelect, onStart
                     onClick={() => onStartTopic(topicName, THAHARAH_SECTION_ID)}
                   >
                     <div className="topic-shortcut-top">
-                      <span className="pill-badge">{meta.badge}</span>
+                      <span className="pill-badge topic-badge">
+                        <span className="topic-badge-num">{meta.num}</span>
+                        {meta.arabic && (
+                          <>
+                            <span className="topic-badge-sep" aria-hidden="true">·</span>
+                            <span className="topic-badge-ar" lang="ar" dir="rtl">{meta.arabic}</span>
+                          </>
+                        )}
+                      </span>
                       <span className="muted">{count ? `${count} soal` : 'Hal. 25–26'}</span>
                     </div>
                     <div className="topic-shortcut-body">
@@ -1641,8 +1890,8 @@ function Home({ progress, highlightProgress, startingTopicKey, onSelect, onStart
         )}
 
         {mainSection && (
-          <div className="module-group">
-            <div className="featured-room-card">
+          <div className="module-card">
+            <div className="module-card-header">
               <div className="featured-room-copy">
                 <div className="featured-room-meta">
                   <span className="pill-badge">{mainSection.eyebrow}</span>
@@ -1653,7 +1902,7 @@ function Home({ progress, highlightProgress, startingTopicKey, onSelect, onStart
                 <h3>{mainSection.title}</h3>
                 <p>{mainSection.description}</p>
               </div>
-              <button type="button" className="secondary-button" onClick={() => onSelect(mainSection.id)}>
+              <button type="button" className="secondary-button featured-room-action" onClick={() => onSelect(mainSection.id)}>
                 Buka daftar topik <ArrowRight size={16} />
               </button>
             </div>
@@ -1671,7 +1920,15 @@ function Home({ progress, highlightProgress, startingTopicKey, onSelect, onStart
                     onClick={() => onStartTopic(topicName, ALL_SECTION_ID)}
                   >
                     <div className="topic-shortcut-top">
-                      <span className="pill-badge">{meta.badge}</span>
+                      <span className="pill-badge topic-badge">
+                        <span className="topic-badge-num">{meta.num}</span>
+                        {meta.arabic && (
+                          <>
+                            <span className="topic-badge-sep" aria-hidden="true">·</span>
+                            <span className="topic-badge-ar" lang="ar" dir="rtl">{meta.arabic}</span>
+                          </>
+                        )}
+                      </span>
                       <span className="muted">{count} soal</span>
                     </div>
                     <div className="topic-shortcut-body">
@@ -1688,6 +1945,24 @@ function Home({ progress, highlightProgress, startingTopicKey, onSelect, onStart
           </div>
         )}
       </section>
+
+      {progress.sessions.length > 0 && (
+        <section id="riwayat-jawaban" className="history-section">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow">TERSIMPAN DI DATABASE</p>
+              <h2>Riwayat jawaban</h2>
+            </div>
+            <p className="muted">Semua hasil latihan tersimpan aman dan jawabannya tetap bisa diedit kembali.</p>
+          </div>
+          <SessionHistoryList
+            sessions={progress.sessions}
+            startingTopicKey={startingTopicKey}
+            onEditSession={onEditSession}
+            initialLimit={5}
+          />
+        </section>
+      )}
     </div>
   );
 }
@@ -1774,11 +2049,26 @@ function Topics({ sectionId, progress, remoteStatus, onRetryLoad, onBack, onStar
   );
 }
 
-function Quiz({ session, draftDirty, saving, onNavigate, onAnswer, onSubmit, onNext, onSave, onBack }) {
+function Quiz({
+  session,
+  draftDirty,
+  saving,
+  onNavigate,
+  onAnswer,
+  onSubmit,
+  onReopen,
+  onCancelEdit,
+  onNext,
+  onSave,
+  onSaveEdited,
+  onViewResult,
+  onBack,
+}) {
   const q = session.questions[session.index];
   const questionType = q.type || 'mcq_text';
   const isAudio = questionType === 'mcq_audio';
   const isEssay = isEssayQuestion(q);
+  const isEditingSaved = Boolean(session.editingSessionId);
   const isCorrect = !isEssay && session.selected === q.answer;
   const answeredCount = session.answers.filter((ans, idx) => isAnswered(ans, session.questions[idx])).length;
   const canSubmit = isAnswered(session.selected, q);
@@ -1803,6 +2093,11 @@ function Quiz({ session, draftDirty, saving, onNavigate, onAnswer, onSubmit, onN
             <span className="quiz-label">
               {getSectionShortLabel(session.sectionId)} · {session.questions.length} soal · {q.topic}
             </span>
+            {isEditingSaved && (
+              <span className="pill-badge tone-warning topbar-edit-pill">
+                <PenLine size={12} aria-hidden="true" /> Mode edit
+              </span>
+            )}
           </div>
           <div className="focus-topbar-right">
             <div className="progress-line" aria-hidden="true">
@@ -1821,6 +2116,16 @@ function Quiz({ session, draftDirty, saving, onNavigate, onAnswer, onSubmit, onN
       <div className="quiz-page">
         <div className="quiz-focus-grid">
           <div className="question-wrap">
+            {isEditingSaved && (
+              <div className="edit-session-banner" role="status">
+                <PenLine size={16} aria-hidden="true" />
+                <span>
+                  <b>Mode edit jawaban</b> — Pilih nomor soal yang ingin diubah, klik <b>Edit jawaban</b>, lalu tekan{' '}
+                  <b>Simpan perubahan</b> agar tersimpan di database.
+                </span>
+              </div>
+            )}
+
             <div className="question-meta">
               <span className="pill-badge">{q.title}</span>
               {q.type === 'mcq_audio' && (
@@ -2028,25 +2333,93 @@ function Quiz({ session, draftDirty, saving, onNavigate, onAnswer, onSubmit, onN
             )}
 
             <div className="quiz-actions">
-              <button
-                type="button"
-                className="save-draft-button"
-                onClick={onSave}
-                disabled={!draftDirty || saving}
-                title="Simpan progres ke database"
-              >
-                {saving ? <LoaderCircle className="saving-spinner" size={16} aria-hidden="true" /> : <Save size={16} aria-hidden="true" />}
-                {saving ? 'Menyimpan…' : 'Simpan progres'}
-              </button>
-
-              {!session.submitted ? (
-                <button type="button" className="primary-button" disabled={!canSubmit} onClick={onSubmit}>
-                  {isEssay ? 'Kirim jawaban' : 'Periksa jawaban'} <ArrowRight size={16} />
-                </button>
+              {isEditingSaved ? (
+                <>
+                  <div className="quiz-actions-left">
+                    {!session.submitted ? (
+                      session.editing && (
+                        <button type="button" className="secondary-button" disabled={saving} onClick={onCancelEdit}>
+                          Batal edit
+                        </button>
+                      )
+                    ) : (
+                      <button type="button" className="secondary-button" disabled={saving} onClick={onReopen}>
+                        <PenLine size={15} aria-hidden="true" /> Edit jawaban
+                      </button>
+                    )}
+                  </div>
+                  <div className="quiz-actions-right">
+                    {!session.submitted ? (
+                      <button type="button" className="primary-button" disabled={!canSubmit || saving} onClick={onSubmit}>
+                        {session.editing ? 'Simpan jawaban' : isEssay ? 'Kirim jawaban' : 'Periksa jawaban'} <ArrowRight size={16} />
+                      </button>
+                    ) : (
+                      <>
+                        {session.index < session.questions.length - 1 && (
+                          <button
+                            type="button"
+                            className="secondary-button"
+                            disabled={saving}
+                            onClick={() => onNavigate(session.index + 1)}
+                          >
+                            Berikutnya <ChevronRight size={15} aria-hidden="true" />
+                          </button>
+                        )}
+                        {draftDirty ? (
+                          <button type="button" className="primary-button" disabled={saving} onClick={onSaveEdited}>
+                            {saving ? (
+                              <LoaderCircle className="saving-spinner" size={16} aria-hidden="true" />
+                            ) : (
+                              <Save size={16} aria-hidden="true" />
+                            )}
+                            {saving ? 'Menyimpan…' : 'Simpan perubahan'}
+                          </button>
+                        ) : (
+                          <button type="button" className="primary-button" disabled={saving} onClick={onViewResult}>
+                            Kembali ke hasil <ArrowRight size={16} />
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </>
               ) : (
-                <button type="button" className="primary-button" onClick={onNext}>
-                  {answeredCount === session.questions.length ? 'Lihat hasil' : 'Soal berikutnya'} <ArrowRight size={16} />
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className="save-draft-button"
+                    onClick={onSave}
+                    disabled={!draftDirty || saving}
+                    title="Simpan progres ke database"
+                  >
+                    {saving ? <LoaderCircle className="saving-spinner" size={16} aria-hidden="true" /> : <Save size={16} aria-hidden="true" />}
+                    {saving ? 'Menyimpan…' : 'Simpan progres'}
+                  </button>
+
+                  <div className="quiz-actions-right">
+                    {!session.submitted ? (
+                      <>
+                        {session.editing && (
+                          <button type="button" className="secondary-button" disabled={saving} onClick={onCancelEdit}>
+                            Batal edit
+                          </button>
+                        )}
+                        <button type="button" className="primary-button" disabled={!canSubmit || saving} onClick={onSubmit}>
+                          {session.editing ? 'Simpan jawaban' : isEssay ? 'Kirim jawaban' : 'Periksa jawaban'} <ArrowRight size={16} />
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button type="button" className="secondary-button" disabled={saving} onClick={onReopen}>
+                          <PenLine size={15} aria-hidden="true" /> Edit jawaban
+                        </button>
+                        <button type="button" className="primary-button" disabled={saving} onClick={onNext}>
+                          {answeredCount === session.questions.length ? 'Simpan & lihat hasil' : 'Soal berikutnya'} <ArrowRight size={16} />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </>
               )}
             </div>
           </div>
@@ -2058,18 +2431,21 @@ function Quiz({ session, draftDirty, saving, onNavigate, onAnswer, onSubmit, onN
   );
 }
 
-function Result({ session, remainingWrongCount = 0, onHome, onRetry }) {
+function Result({ session, remainingWrongCount = 0, startingTopicKey = '', onHome, onEditAnswers, onRetry }) {
   const result = session.result;
   const isReviewWrong = session.sectionId === REVIEW_WRONG_SECTION_ID;
   const mcqTotal = typeof result.mcqTotal === 'number' ? result.mcqTotal : result.total;
   const essayTotal = typeof result.essayTotal === 'number' ? result.essayTotal : 0;
   const essayCompleted = typeof result.essayCompleted === 'number' ? result.essayCompleted : 0;
   const score = mcqTotal > 0 ? pct(result.correct, mcqTotal) : 100;
+  const canEdit = Array.isArray(result.items) && result.items.length > 0;
+  const isLoadingEdit = startingTopicKey === `edit-${result.id}`;
 
   const essayReviews = (session.questions || [])
-    .map((question, index) => ({
+    .map((question, questionIndex) => ({
       question,
-      answer: session.answers?.[index] || '',
+      questionIndex,
+      answer: session.answers?.[questionIndex] || '',
     }))
     .filter(({ question }) => isEssayQuestion(question));
 
@@ -2089,9 +2465,17 @@ function Result({ session, remainingWrongCount = 0, onHome, onRetry }) {
           <div className="result-icon">
             <Trophy size={26} />
           </div>
-          <span className="pill-badge">SESI SELESAI</span>
+          <div className="result-badges">
+            <span className="pill-badge tone-success">
+              <Check size={13} aria-hidden="true" /> {result.updatedAt ? 'PERUBAHAN TERSIMPAN' : 'TERSIMPAN DI DATABASE'}
+            </span>
+          </div>
           <h1>Barakallahu fiik.</h1>
-          <p className="result-sub">Satu langkah kecil yang berarti dalam perjalanan belajar.</p>
+          <p className="result-sub">
+            {result.updatedAt
+              ? `Jawaban terbaru sudah disimpan pada ${formatDateShort(result.updatedAt)} dan tetap bisa diedit lagi.`
+              : 'Semua jawabanmu telah tersimpan di database dan tetap bisa diedit kembali kapan saja.'}
+          </p>
 
           {mcqTotal > 0 && (
             <div className="score-card">
@@ -2111,7 +2495,7 @@ function Result({ session, remainingWrongCount = 0, onHome, onRetry }) {
                 <p>
                   {score >= 80
                     ? 'Pemahamanmu terlihat semakin kuat. Pertahankan ritmenya.'
-                    : 'Tidak apa-apa. Tinjau kembali penjelasan dan coba lagi.'}
+                    : 'Tidak apa-apa. Tinjau kembali penjelasan atau edit jawabanmu kapan saja.'}
                 </p>
               </div>
             </div>
@@ -2136,7 +2520,7 @@ function Result({ session, remainingWrongCount = 0, onHome, onRetry }) {
 
               {essayReviews.length > 0 && (
                 <div className="essay-review-list">
-                  {essayReviews.map(({ question, answer }, index) => {
+                  {essayReviews.map(({ question, questionIndex, answer }, index) => {
                     const qPromptRtl = isArabicDominant(question.prompt);
                     const modelRtl = isArabicDominant(question.modelAnswer);
                     return (
@@ -2145,6 +2529,16 @@ function Result({ session, remainingWrongCount = 0, onHome, onRetry }) {
                           <span className="pill-badge tone-warning">
                             Essay {index + 1} · {question.title}
                           </span>
+                          {canEdit && (
+                            <button
+                              type="button"
+                              className="secondary-button small-button"
+                              disabled={isLoadingEdit}
+                              onClick={() => onEditAnswers(questionIndex, true)}
+                            >
+                              <PenLine size={13} aria-hidden="true" /> Edit jawaban ini
+                            </button>
+                          )}
                         </div>
                         <h4 className={qPromptRtl ? 'arabic-copy' : ''} dir={qPromptRtl ? 'rtl' : 'ltr'}>
                           {question.prompt}
@@ -2177,8 +2571,26 @@ function Result({ session, remainingWrongCount = 0, onHome, onRetry }) {
           )}
 
           <div className="result-actions">
+            {canEdit && (
+              <button
+                type="button"
+                className="primary-button"
+                disabled={isLoadingEdit}
+                onClick={() => onEditAnswers(0, false)}
+              >
+                {isLoadingEdit ? (
+                  <>
+                    <LoaderCircle className="saving-spinner" size={16} aria-hidden="true" /> Memuat…
+                  </>
+                ) : (
+                  <>
+                    <PenLine size={16} aria-hidden="true" /> Edit jawaban
+                  </>
+                )}
+              </button>
+            )}
             {(!isReviewWrong || remainingWrongCount > 0) && (
-              <button type="button" className="primary-button" onClick={onRetry}>
+              <button type="button" className={canEdit ? 'secondary-button' : 'primary-button'} onClick={onRetry}>
                 <RotateCcw size={16} />{' '}
                 {isReviewWrong ? `Latih ulang sisa (${remainingWrongCount})` : 'Ulangi latihan'}
               </button>

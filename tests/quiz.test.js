@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildQuizResult, goToQuestion, isAnswered, nextUnansweredIndex, restoreQuizSession, selectQuizAnswer, submitQuizAnswer } from '../src/quiz.js';
+import { buildQuizResult, buildSessionFromResult, cancelEditQuizAnswer, goToQuestion, isAnswered, nextUnansweredIndex, reopenQuizAnswer, restoreQuizSession, selectQuizAnswer, submitQuizAnswer } from '../src/quiz.js';
 import { REVIEW_WRONG_SECTION_ID, questions, refreshDraftQuestions } from '../src/data.js';
 import { emptyProgress, mutateProgress } from '../server/handler.js';
 
@@ -219,4 +219,80 @@ test('refreshDraftQuestions restores latest question definitions for review-wron
   };
   const refreshed = refreshDraftQuestions(staleDraft);
   assert.equal(refreshed.questions[0].prompt, sample.prompt);
+});
+
+test('reopenQuizAnswer and cancelEditQuizAnswer allow editing submitted MCQ and essay answers safely', () => {
+  let session = createMixedSession();
+  // Submit wrong MCQ at index 0
+  session = submitQuizAnswer(selectQuizAnswer(session, 1));
+  assert.equal(session.submitted, true);
+  assert.equal(session.answers[0], 1);
+
+  // Reopen for editing, change selection, then cancel -> reverts to original
+  session = reopenQuizAnswer(session);
+  assert.equal(session.submitted, false);
+  assert.equal(session.editing, true);
+  assert.equal(session.selected, 1);
+  session = selectQuizAnswer(session, 2);
+  session = cancelEditQuizAnswer(session);
+  assert.equal(session.submitted, true);
+  assert.equal(session.editing, false);
+  assert.equal(session.selected, 1);
+  assert.equal(session.answers[0], 1);
+
+  // Reopen again and save corrected MCQ answer
+  session = reopenQuizAnswer(session);
+  session = submitQuizAnswer(selectQuizAnswer(session, 2));
+  assert.equal(session.submitted, true);
+  assert.equal(session.editing, false);
+  assert.equal(session.answers[0], 2);
+
+  // Submit essay, reopen, edit text, and save
+  session = goToQuestion(session, 2);
+  session = submitQuizAnswer(selectQuizAnswer(session, 'إجابة أولى'));
+  assert.equal(session.answers[2], 'إجابة أولى');
+  session = reopenQuizAnswer(session);
+  assert.equal(session.selected, 'إجابة أولى');
+  session = submitQuizAnswer(selectQuizAnswer(session, '  إجابة معدّلة  '));
+  assert.equal(session.answers[2], 'إجابة معدّلة');
+  assert.equal(session.submitted, true);
+});
+
+test('buildSessionFromResult reconstructs a completed session from DB for editing and re-scoring', () => {
+  const pool = createMixedSession().questions;
+  const savedResult = buildQuizResult({
+    sectionId: 'halaman-25-26',
+    topic: 'Nahwu',
+    answers: [1, 0, 'إجابة قديمة', 'إجابة ثانية'],
+    questions: pool,
+    id: 999001,
+    date: '2026-12-07T01:00:00.000Z',
+  });
+
+  let edited = buildSessionFromResult(savedResult, pool, 0);
+  assert.ok(edited);
+  assert.equal(edited.editingSessionId, 999001);
+  assert.equal(edited.originalDate, '2026-12-07T01:00:00.000Z');
+  assert.equal(edited.submitted, true);
+  assert.deepEqual(edited.answers, [1, 0, 'إجابة قديمة', 'إجابة ثانية']);
+
+  // Fix wrong MCQ #0 and edit essay #2
+  edited = submitQuizAnswer(selectQuizAnswer(reopenQuizAnswer(edited), 2));
+  edited = goToQuestion(edited, 2);
+  edited = submitQuizAnswer(selectQuizAnswer(reopenQuizAnswer(edited), 'إجابة جديدة'));
+
+  const updatedResult = buildQuizResult({
+    sectionId: edited.sectionId,
+    topic: edited.topic,
+    answers: edited.answers,
+    questions: edited.questions,
+    id: edited.editingSessionId,
+    date: edited.originalDate,
+    updatedAt: '2026-12-07T02:00:00.000Z',
+  });
+  assert.equal(updatedResult.id, 999001);
+  assert.equal(updatedResult.correct, 2);
+  assert.deepEqual(updatedResult.wrongIds, []);
+  assert.equal(updatedResult.items[2].selected, 'إجابة جديدة');
+  assert.equal(updatedResult.updatedAt, '2026-12-07T02:00:00.000Z');
 });

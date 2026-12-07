@@ -259,22 +259,28 @@ export function mutateProgress(current, action, value) {
       value.total < 1 ||
       value.correct < 0 ||
       value.correct > value.total ||
+      (value.updatedAt !== undefined && typeof value.updatedAt !== 'string') ||
       (value.items !== undefined && (!Array.isArray(value.items) || value.items.length > 200 || value.items.some((item) => !item || typeof item.id !== 'string')))
     ) {
       fail('Hasil latihan tidak valid.');
     }
+    const existing = current.sessions.find((s) => s.id === value.id);
+    const isEdit = Boolean(existing && value.updatedAt);
+    const savedSession = existing && value.updatedAt
+      ? { ...value, date: existing.date || value.date }
+      : value;
     const resolvedIds = new Set(
-      (value.items || [])
+      (savedSession.items || [])
         .filter((item) => item && item.correct === true && typeof item.id === 'string')
         .map((item) => item.id)
     );
     const remainingWrongIds = (current.wrongIds || []).filter((id) => typeof id === 'string' && !resolvedIds.has(id));
-    const nextWrongIds = [...new Set([...remainingWrongIds, ...value.wrongIds])].slice(0, 200);
+    const nextWrongIds = [...new Set([...remainingWrongIds, ...savedSession.wrongIds])].slice(0, 200);
     return {
       ...current,
-      sessions: [value, ...current.sessions.filter((s) => s.id !== value.id)].slice(0, 30),
+      sessions: [savedSession, ...current.sessions.filter((s) => s.id !== savedSession.id)].slice(0, 30),
       wrongIds: nextWrongIds,
-      drafts: current.drafts.filter((d) => d.sectionId !== value.section || d.topic !== value.topic),
+      drafts: isEdit ? current.drafts : current.drafts.filter((d) => d.sectionId !== savedSession.section || d.topic !== savedSession.topic),
     };
   }
   fail('Operasi progres tidak valid.');

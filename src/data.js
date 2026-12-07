@@ -117,8 +117,8 @@ const remoteSectionCache = new Map();
 const remoteSectionPromises = new Map();
 
 export const sections = [
-  { id: ALL_SECTION_ID, eyebrow: 'LATIHAN UTAMA', title: 'Latihan halaman 5–24 (Muqoddimah)', description: '90 soal lengkap dari Nahwu, Shorof, dan Pelajaran & Pemahaman.', icon: '90', topics: ['Nahwu', 'Shorof', 'Pelajaran & Pemahaman'] },
-  { id: THAHARAH_SECTION_ID, eyebrow: 'KITAB ATH-THAHARAH', title: 'Latihan halaman 25–26 (Kitab ath-Thaharah)', description: '22 soal lengkap Nahwu, Shorof, dan Pelajaran & Pemahaman (PG teks bahasa Arab, PG audio penuh A–D, dan essay) dari halaman 25–26.', icon: '22', topics: ['Nahwu', 'Shorof', 'Pelajaran & Pemahaman'], remote: true, expectedCount: 22 },
+  { id: ALL_SECTION_ID, eyebrow: 'LATIHAN UTAMA', title: 'Latihan halaman 5–24 (Muqoddimah)', description: '90 soal pilihan ganda mencakup Nahwu, Shorof, dan Pelajaran & Pemahaman.', icon: '90', topics: ['Nahwu', 'Shorof', 'Pelajaran & Pemahaman'] },
+  { id: THAHARAH_SECTION_ID, eyebrow: 'KITAB ATH-THAHARAH', title: 'Latihan halaman 25–26 (Kitab ath-Thaharah)', description: '22 soal lengkap PG teks Arab, PG audio A–D, dan essay dari Kitab ath-Thaharah.', icon: '22', topics: ['Nahwu', 'Shorof', 'Pelajaran & Pemahaman'], remote: true, expectedCount: 22 },
   { id: 'nahwu', eyebrow: 'Bagian 01', title: '30 Soal Nahwu', description: 'Latihan i\'rab dan pemahaman struktur bahasa Arab dari halaman 5–24.', icon: 'نحو', topics: ['Nahwu'] },
   { id: 'shorof', eyebrow: 'Bagian 02', title: '30 Soal Shorof', description: 'Latihan akar kata, wazan, bina, dan perubahan bentuk kata.', icon: 'صرف', topics: ['Shorof'] },
   { id: 'pemahaman', eyebrow: 'Bagian 03', title: '30 Soal Pemahaman', description: 'Uji pelajaran, sejarah kitab, dan pemahaman materi Syarh al-Mumti’.', icon: 'علم', topics: ['Pelajaran & Pemahaman'] }

@@ -184,3 +184,55 @@ test('normalizePgConnectionString upgrades legacy sslmode aliases to verify-full
     'postgresql://u:p@db.example/app?sslmode=verify-full'
   );
 });
+
+test('editing a saved session updates answers, score, wrongIds, preserves date, and keeps active drafts intact', () => {
+  let saved = mutateProgress(emptyProgress(), 'session', {
+    id: 777,
+    date: '2026-12-07T01:00:00.000Z',
+    section: 'halaman-25-26',
+    topic: 'Nahwu',
+    total: 2,
+    correct: 1,
+    wrongIds: ['q1'],
+    items: [
+      { id: 'q1', type: 'mcq_text', selected: 1, correct: false },
+      { id: 'q2', type: 'mcq_audio', selected: 0, correct: true },
+      { id: 'e1', type: 'essay', selected: 'إجابة قديمة', correct: null },
+    ],
+  });
+  // Unrelated active draft for the same section/topic
+  saved = mutateProgress(saved, 'draft', {
+    sectionId: 'halaman-25-26',
+    topic: 'Nahwu',
+    questions: [{ id: 'q1', answer: 0 }],
+    index: 0,
+    answers: [null],
+    selected: null,
+    submitted: false,
+  });
+
+  // Edit the previously completed session 777
+  saved = mutateProgress(saved, 'session', {
+    id: 777,
+    date: '2026-12-07T05:00:00.000Z',
+    updatedAt: '2026-12-07T05:00:00.000Z',
+    section: 'halaman-25-26',
+    topic: 'Nahwu',
+    total: 2,
+    correct: 2,
+    wrongIds: [],
+    items: [
+      { id: 'q1', type: 'mcq_text', selected: 0, correct: true },
+      { id: 'q2', type: 'mcq_audio', selected: 0, correct: true },
+      { id: 'e1', type: 'essay', selected: 'إجابة جديدة', correct: null },
+    ],
+  });
+
+  assert.equal(saved.sessions.length, 1);
+  assert.equal(saved.sessions[0].date, '2026-12-07T01:00:00.000Z');
+  assert.equal(saved.sessions[0].updatedAt, '2026-12-07T05:00:00.000Z');
+  assert.equal(saved.sessions[0].correct, 2);
+  assert.equal(saved.sessions[0].items[2].selected, 'إجابة جديدة');
+  assert.deepEqual(saved.wrongIds, []);
+  assert.equal(saved.drafts.length, 1);
+});

@@ -108,6 +108,7 @@ function buildAttempts(progress, questionMap) {
       sectionId: session.section,
       topic: session.topic,
       date: session.date,
+      updatedAt: session.updatedAt || null,
       answeredCount: session.totalQuestions || session.total,
       correct: session.correct,
       total: session.total,
@@ -284,7 +285,7 @@ export default function AdminPanel({ onBack }) {
                               day: 'numeric',
                               month: 'short',
                               year: 'numeric',
-                            })}`}
+                            })}${attempt.updatedAt ? ' · diedit' : ''}`}
                       </small>
                     </button>
                   );
@@ -298,12 +299,19 @@ export default function AdminPanel({ onBack }) {
                   <div>
                     <p className="eyebrow">{activeAttempt.kind === 'draft' ? 'PROGRES BERLANGSUNG' : 'SESI SELESAI'}</p>
                     <h2>{activeAttempt.topic}</h2>
-                      <p className="muted">
+                    <p className="muted">
                       {activeAttempt.mcqTotal > 0
                         ? `${activeAttempt.correct} benar dari ${activeAttempt.mcqTotal} soal PG`
                         : `${activeAttempt.total} soal`}
                       {activeAttempt.essayCount > 0 ? ` · ${activeAttempt.essayCount} essay` : ''}
                       {activeAttempt.kind === 'draft' ? ` (${activeAttempt.answeredCount} sudah diperiksa)` : ''}
+                      {activeAttempt.updatedAt
+                        ? ` · terakhir diedit ${new Date(activeAttempt.updatedAt).toLocaleDateString('id-ID', {
+                            day: 'numeric',
+                            month: 'short',
+                            year: 'numeric',
+                          })}`
+                        : ''}
                     </p>
                   </div>
                   <div className="admin-filter-pills">

@@ -37,6 +37,7 @@ export function restoreQuizSession(session) {
     selections,
     selected,
     submitted: isAnswered(answers[session.index], currentQuestion),
+    editing: false,
   };
 }
 
@@ -55,14 +56,58 @@ export function submitQuizAnswer(session) {
   answers[session.index] = submittedValue;
   const selections = [...session.selections];
   selections[session.index] = submittedValue;
-  return { ...session, answers, selections, selected: submittedValue, submitted: true };
+  return { ...session, answers, selections, selected: submittedValue, submitted: true, editing: false };
+}
+
+export function reopenQuizAnswer(session) {
+  if (!session || !session.submitted) return session;
+  const question = session.questions[session.index];
+  const existing = session.answers[session.index];
+  if (!isAnswered(existing, question)) return session;
+  const selections = [...session.selections];
+  selections[session.index] = existing;
+  return {
+    ...session,
+    selections,
+    selected: existing,
+    submitted: false,
+    editing: true,
+  };
+}
+
+export function cancelEditQuizAnswer(session) {
+  if (!session || !session.editing) return session;
+  const question = session.questions[session.index];
+  const existing = session.answers[session.index];
+  const selections = [...session.selections];
+  selections[session.index] = existing ?? (isEssayQuestion(question) ? '' : null);
+  return {
+    ...session,
+    selections,
+    selected: selections[session.index],
+    submitted: isAnswered(existing, question),
+    editing: false,
+  };
 }
 
 export function goToQuestion(session, index) {
   if (!Number.isInteger(index) || index < 0 || index >= session.questions.length) return session;
+  let selections = session.selections;
+  if (session.editing) {
+    const prevQuestion = session.questions[session.index];
+    selections = [...session.selections];
+    selections[session.index] = session.answers[session.index] ?? (isEssayQuestion(prevQuestion) ? '' : null);
+  }
   const question = session.questions[index];
-  const selected = session.selections[index] ?? (isEssayQuestion(question) ? '' : null);
-  return { ...session, index, selected, submitted: isAnswered(session.answers[index], question) };
+  const selected = selections[index] ?? (isEssayQuestion(question) ? '' : null);
+  return {
+    ...session,
+    selections,
+    index,
+    selected,
+    submitted: isAnswered(session.answers[index], question),
+    editing: false,
+  };
 }
 
 export function nextUnansweredIndex(session) {
@@ -73,7 +118,15 @@ export function nextUnansweredIndex(session) {
   return -1;
 }
 
-export function buildQuizResult({ sectionId, topic, answers, questions, id = Date.now(), date = new Date().toISOString() }) {
+export function buildQuizResult({
+  sectionId,
+  topic,
+  answers,
+  questions,
+  id = Date.now(),
+  date = new Date().toISOString(),
+  updatedAt,
+}) {
   const mcqEntries = questions
     .map((question, index) => ({ question, index, answer: answers[index] }))
     .filter(({ question }) => !isEssayQuestion(question));
@@ -110,6 +163,7 @@ export function buildQuizResult({ sectionId, topic, answers, questions, id = Dat
   return {
     id,
     date,
+    ...(updatedAt ? { updatedAt } : {}),
     section: sectionId,
     topic,
     correct: mcqCorrect,
@@ -121,4 +175,35 @@ export function buildQuizResult({ sectionId, topic, answers, questions, id = Dat
     wrongIds,
     items,
   };
+}
+
+export function buildSessionFromResult(savedResult, questionPool, initialIndex = 0) {
+  if (!savedResult || !Array.isArray(savedResult.items) || !savedResult.items.length) return null;
+  const map = new Map((questionPool || []).map((q) => [q.id, q]));
+  const matched = savedResult.items
+    .map((item) => ({ item, question: map.get(item.id) }))
+    .filter(({ question }) => Boolean(question));
+  if (!matched.length) return null;
+
+  const questions = matched.map(({ question }) => question);
+  const answers = matched.map(({ item, question }) => {
+    if (isEssayQuestion(question)) {
+      return typeof item.selected === 'string' ? item.selected : '';
+    }
+    return Number.isInteger(item.selected) ? item.selected : null;
+  });
+  const safeIndex = Number.isInteger(initialIndex)
+    ? Math.max(0, Math.min(initialIndex, questions.length - 1))
+    : 0;
+
+  return restoreQuizSession({
+    sectionId: savedResult.section,
+    topic: savedResult.topic,
+    questions,
+    answers,
+    index: safeIndex,
+    editingSessionId: savedResult.id,
+    originalDate: savedResult.date,
+    result: savedResult,
+  });
 }
