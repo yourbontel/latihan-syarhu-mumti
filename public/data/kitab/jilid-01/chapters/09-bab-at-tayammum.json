@@ -1,0 +1,34 @@
+{
+  "schemaVersion": "1.0.0",
+  "bookId": "syarhu-mumti-jilid-01",
+  "chapterId": "j1-09-bab-at-tayammum",
+  "code": "09",
+  "titleId": "Bab at-Tayammum",
+  "titleAr": "باب التيمم",
+  "titleArHarakat": "بَابُ التَّيَمُّمِ",
+  "pageStart": 373,
+  "pageEnd": 413,
+  "status": "template_ready",
+  "linkedQuizModule": null,
+  "pages": [
+    {
+      "pageNumber": 373,
+      "status": "empty",
+      "sectionTitleAr": "باب التيمم",
+      "sectionTitleId": "Bab at-Tayammum",
+      "blocks": [
+        {
+          "id": "p373-b1",
+          "type": "heading",
+          "textAr": "باب التيمم",
+          "textArHarakat": "بَابُ التَّيَمُّمِ",
+          "translationId": "Bab at-Tayammum",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        }
+      ],
+      "footnotes": [],
+      "audioRef": null
+    }
+  ]
+}

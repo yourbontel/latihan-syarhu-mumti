@@ -1,0 +1,34 @@
+{
+  "schemaVersion": "1.0.0",
+  "bookId": "syarhu-mumti-jilid-01",
+  "chapterId": "j1-05-bab-furudh-al-wudhu",
+  "code": "05",
+  "titleId": "Bab Furudh al-Wudhu' wa Shifatihi",
+  "titleAr": "باب فروض الوضوء وصفته",
+  "titleArHarakat": "بَابُ فُرُوضِ الْوُضُوءِ وَصِفَتِهِ",
+  "pageStart": 182,
+  "pageEnd": 221,
+  "status": "template_ready",
+  "linkedQuizModule": null,
+  "pages": [
+    {
+      "pageNumber": 182,
+      "status": "empty",
+      "sectionTitleAr": "باب فروض الوضوء وصفته",
+      "sectionTitleId": "Bab Furudh al-Wudhu' wa Shifatihi",
+      "blocks": [
+        {
+          "id": "p182-b1",
+          "type": "heading",
+          "textAr": "باب فروض الوضوء وصفته",
+          "textArHarakat": "بَابُ فُرُوضِ الْوُضُوءِ وَصِفَتِهِ",
+          "translationId": "Bab Furudh al-Wudhu' wa Shifatihi",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        }
+      ],
+      "footnotes": [],
+      "audioRef": null
+    }
+  ]
+}

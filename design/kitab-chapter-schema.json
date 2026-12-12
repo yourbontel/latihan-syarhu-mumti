@@ -1,0 +1,211 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Mumti Study Kitab Chapter Schema",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "bookId",
+    "chapterId",
+    "code",
+    "titleId",
+    "titleAr",
+    "pageStart",
+    "pageEnd",
+    "status",
+    "pages"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "string"
+    },
+    "bookId": {
+      "type": "string"
+    },
+    "chapterId": {
+      "type": "string"
+    },
+    "code": {
+      "type": "string"
+    },
+    "titleId": {
+      "type": "string"
+    },
+    "titleAr": {
+      "type": "string"
+    },
+    "titleArHarakat": {
+      "type": "string"
+    },
+    "pageStart": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "pageEnd": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "template_ready",
+        "in_progress",
+        "verified"
+      ]
+    },
+    "linkedQuizModule": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "pages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "pageNumber",
+          "status",
+          "blocks",
+          "footnotes"
+        ],
+        "properties": {
+          "pageNumber": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "empty",
+              "draft",
+              "verified"
+            ]
+          },
+          "sectionTitleAr": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sectionTitleId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "type",
+                "textAr"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "heading",
+                    "matan",
+                    "syarh",
+                    "quran",
+                    "hadith",
+                    "fawaid"
+                  ]
+                },
+                "textAr": {
+                  "type": "string"
+                },
+                "textArHarakat": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "translationId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "footnoteRefs": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
+                },
+                "quizQuestionIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "footnotes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "number",
+                "textAr"
+              ],
+              "properties": {
+                "number": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "textAr": {
+                  "type": "string"
+                },
+                "textArHarakat": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "translationId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "audioRef": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "driveFileId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "startSeconds": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "endSeconds": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

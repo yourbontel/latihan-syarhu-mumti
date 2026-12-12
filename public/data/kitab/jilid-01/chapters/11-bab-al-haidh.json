@@ -1,0 +1,34 @@
+{
+  "schemaVersion": "1.0.0",
+  "bookId": "syarhu-mumti-jilid-01",
+  "chapterId": "j1-11-bab-al-haidh",
+  "code": "11",
+  "titleId": "Bab al-Haidh",
+  "titleAr": "باب الحيض",
+  "titleArHarakat": "بَابُ الْحَيْضِ",
+  "pageStart": 464,
+  "pageEnd": 520,
+  "status": "template_ready",
+  "linkedQuizModule": null,
+  "pages": [
+    {
+      "pageNumber": 464,
+      "status": "empty",
+      "sectionTitleAr": "باب الحيض",
+      "sectionTitleId": "Bab al-Haidh",
+      "blocks": [
+        {
+          "id": "p464-b1",
+          "type": "heading",
+          "textAr": "باب الحيض",
+          "textArHarakat": "بَابُ الْحَيْضِ",
+          "translationId": "Bab al-Haidh",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        }
+      ],
+      "footnotes": [],
+      "audioRef": null
+    }
+  ]
+}

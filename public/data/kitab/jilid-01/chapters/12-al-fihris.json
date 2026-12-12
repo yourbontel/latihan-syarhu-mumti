@@ -1,0 +1,34 @@
+{
+  "schemaVersion": "1.0.0",
+  "bookId": "syarhu-mumti-jilid-01",
+  "chapterId": "j1-12-al-fihris",
+  "code": "Fihris",
+  "titleId": "Al-Fihris (Daftar Isi Lengkap Kitab)",
+  "titleAr": "الفهرس العام",
+  "titleArHarakat": "الْفِهْرِسُ الْعَامُّ",
+  "pageStart": 521,
+  "pageEnd": 544,
+  "status": "template_ready",
+  "linkedQuizModule": null,
+  "pages": [
+    {
+      "pageNumber": 521,
+      "status": "empty",
+      "sectionTitleAr": "الفهرس العام",
+      "sectionTitleId": "Al-Fihris (Daftar Isi Lengkap Kitab)",
+      "blocks": [
+        {
+          "id": "p521-b1",
+          "type": "heading",
+          "textAr": "الفهرس العام",
+          "textArHarakat": "الْفِهْرِسُ الْعَامُّ",
+          "translationId": "Al-Fihris (Daftar Isi Lengkap Kitab)",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        }
+      ],
+      "footnotes": [],
+      "audioRef": null
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "schemaVersion": "1.0.0",
+  "bookId": "syarhu-mumti-jilid-01",
+  "chapterId": "j1-00b-muqaddimah",
+  "code": "00b",
+  "titleId": "Muqaddimah asy-Syarih & Syarh Muqaddimah al-Mu'allif",
+  "titleAr": "مقدمة الشارح وشرح مقدمة المؤلف",
+  "titleArHarakat": "مُقَدِّمَةُ الشَّارِحِ وَشَرْحُ مُقَدِّمَةِ الْمُؤَلِّفِ",
+  "pageStart": 5,
+  "pageEnd": 24,
+  "status": "template_ready",
+  "linkedQuizModule": "halaman-5-24",
+  "pages": [
+    {
+      "pageNumber": 5,
+      "status": "empty",
+      "sectionTitleAr": "مقدمة الشارح وشرح مقدمة المؤلف",
+      "sectionTitleId": "Muqaddimah asy-Syarih & Syarh Muqaddimah al-Mu'allif",
+      "blocks": [
+        {
+          "id": "p5-b1",
+          "type": "heading",
+          "textAr": "مقدمة الشارح وشرح مقدمة المؤلف",
+          "textArHarakat": "مُقَدِّمَةُ الشَّارِحِ وَشَرْحُ مُقَدِّمَةِ الْمُؤَلِّفِ",
+          "translationId": "Muqaddimah asy-Syarih & Syarh Muqaddimah al-Mu'allif",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        }
+      ],
+      "footnotes": [],
+      "audioRef": null
+    }
+  ]
+}

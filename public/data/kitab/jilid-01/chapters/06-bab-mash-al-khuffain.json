@@ -1,0 +1,34 @@
+{
+  "schemaVersion": "1.0.0",
+  "bookId": "syarhu-mumti-jilid-01",
+  "chapterId": "j1-06-bab-mash-al-khuffain",
+  "code": "06",
+  "titleId": "Bab Mash al-Khuffain",
+  "titleAr": "باب مسح الخفين",
+  "titleArHarakat": "بَابُ مَسْحِ الْخُفَّيْنِ",
+  "pageStart": 222,
+  "pageEnd": 267,
+  "status": "template_ready",
+  "linkedQuizModule": null,
+  "pages": [
+    {
+      "pageNumber": 222,
+      "status": "empty",
+      "sectionTitleAr": "باب مسح الخفين",
+      "sectionTitleId": "Bab Mash al-Khuffain",
+      "blocks": [
+        {
+          "id": "p222-b1",
+          "type": "heading",
+          "textAr": "باب مسح الخفين",
+          "textArHarakat": "بَابُ مَسْحِ الْخُفَّيْنِ",
+          "translationId": "Bab Mash al-Khuffain",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        }
+      ],
+      "footnotes": [],
+      "audioRef": null
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "schemaVersion": "1.0.0",
+  "bookId": "syarhu-mumti-jilid-01",
+  "chapterId": "j1-02-bab-al-aniyah",
+  "code": "02",
+  "titleId": "Bab al-Aniyah (Bejana)",
+  "titleAr": "باب الآنية",
+  "titleArHarakat": "بَابُ الْآنِيَةِ",
+  "pageStart": 68,
+  "pageEnd": 98,
+  "status": "template_ready",
+  "linkedQuizModule": null,
+  "pages": [
+    {
+      "pageNumber": 68,
+      "status": "empty",
+      "sectionTitleAr": "باب الآنية",
+      "sectionTitleId": "Bab al-Aniyah (Bejana)",
+      "blocks": [
+        {
+          "id": "p68-b1",
+          "type": "heading",
+          "textAr": "باب الآنية",
+          "textArHarakat": "بَابُ الْآنِيَةِ",
+          "translationId": "Bab al-Aniyah (Bejana)",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        }
+      ],
+      "footnotes": [],
+      "audioRef": null
+    }
+  ]
+}

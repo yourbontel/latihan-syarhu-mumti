@@ -1,0 +1,34 @@
+{
+  "schemaVersion": "1.0.0",
+  "bookId": "syarhu-mumti-jilid-01",
+  "chapterId": "j1-08-bab-al-ghusl",
+  "code": "08",
+  "titleId": "Bab al-Ghusl (Mandi Wajib)",
+  "titleAr": "باب الغسل",
+  "titleArHarakat": "بَابُ الْغُسْلِ",
+  "pageStart": 333,
+  "pageEnd": 372,
+  "status": "template_ready",
+  "linkedQuizModule": null,
+  "pages": [
+    {
+      "pageNumber": 333,
+      "status": "empty",
+      "sectionTitleAr": "باب الغسل",
+      "sectionTitleId": "Bab al-Ghusl (Mandi Wajib)",
+      "blocks": [
+        {
+          "id": "p333-b1",
+          "type": "heading",
+          "textAr": "باب الغسل",
+          "textArHarakat": "بَابُ الْغُسْلِ",
+          "translationId": "Bab al-Ghusl (Mandi Wajib)",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        }
+      ],
+      "footnotes": [],
+      "audioRef": null
+    }
+  ]
+}

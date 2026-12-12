@@ -1,0 +1,34 @@
+{
+  "schemaVersion": "1.0.0",
+  "bookId": "syarhu-mumti-jilid-01",
+  "chapterId": "j1-04-bab-as-siwak",
+  "code": "04",
+  "titleId": "Bab as-Siwak wa Sunan al-Wudhu'",
+  "titleAr": "باب السواك وسنن الوضوء",
+  "titleArHarakat": "بَابُ السِّوَاكِ وَسُنَنِ الْوُضُوءِ",
+  "pageStart": 144,
+  "pageEnd": 181,
+  "status": "template_ready",
+  "linkedQuizModule": null,
+  "pages": [
+    {
+      "pageNumber": 144,
+      "status": "empty",
+      "sectionTitleAr": "باب السواك وسنن الوضوء",
+      "sectionTitleId": "Bab as-Siwak wa Sunan al-Wudhu'",
+      "blocks": [
+        {
+          "id": "p144-b1",
+          "type": "heading",
+          "textAr": "باب السواك وسنن الوضوء",
+          "textArHarakat": "بَابُ السِّوَاكِ وَسُنَنِ الْوُضُوءِ",
+          "translationId": "Bab as-Siwak wa Sunan al-Wudhu'",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        }
+      ],
+      "footnotes": [],
+      "audioRef": null
+    }
+  ]
+}

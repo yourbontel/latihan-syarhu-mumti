@@ -56,6 +56,7 @@ import QuestionNavigation from './QuestionNavigation';
 import './styles.css';
 
 const AdminPanel = lazy(() => import('./AdminPanel'));
+const KitabLibrary = lazy(() => import('./KitabLibrary'));
 const REVIEW_WRONG_TOPIC = 'Soal Salah';
 
 const shuffle = (items) => {
@@ -86,6 +87,7 @@ function buildRouteHash(screen, activeNav, sectionId) {
   if (screen === 'login') return '#/masuk';
   if (screen === 'profile') return '#/profil';
   if (screen === 'admin') return '#/admin';
+  if (screen === 'kitab') return '#/kitab';
   if (screen === 'topics') return `#/modul/${encodeURIComponent(sectionId || ALL_SECTION_ID)}`;
   if (screen === 'quiz') return '#/latihan';
   if (screen === 'result') return '#/hasil';
@@ -99,6 +101,7 @@ function parseRouteHash(rawHash) {
   if (cleaned === 'progres') return { screen: 'home', activeNav: 'progress' };
   if (cleaned === 'profil') return { screen: 'profile', activeNav: 'profile' };
   if (cleaned === 'admin') return { screen: 'admin', activeNav: 'admin' };
+  if (cleaned === 'kitab') return { screen: 'kitab', activeNav: 'kitab' };
   if (cleaned === 'latihan') return { screen: 'quiz', activeNav: 'home' };
   if (cleaned === 'hasil') return { screen: 'result', activeNav: 'home' };
   if (cleaned.startsWith('modul/')) {
@@ -707,6 +710,12 @@ function App() {
     closeMobileSidebar();
   };
 
+  const goKitab = () => {
+    setActiveNav('kitab');
+    setScreen('kitab');
+    closeMobileSidebar();
+  };
+
   if (loading) {
     return (
       <main className="loading-page" role="status" aria-live="polite" aria-atomic="true">
@@ -768,6 +777,7 @@ function App() {
             user={user}
             onClose={() => setSidebarOpen(false)}
             onHome={goHome}
+            onKitab={goKitab}
             onProgress={goProgress}
             onProfile={goProfile}
             onAdmin={goAdmin}
@@ -892,6 +902,19 @@ function App() {
             }
           >
             <AdminPanel onBack={goHome} />
+          </Suspense>
+        )}
+
+        {screen === 'kitab' && (
+          <Suspense
+            fallback={
+              <div className="lazy-panel-fallback" role="status" aria-live="polite">
+                <LoaderCircle className="saving-spinner" size={20} aria-hidden="true" />
+                <span>Memuat Pustaka & Pembaca Kitab…</span>
+              </div>
+            }
+          >
+            <KitabLibrary user={user} onBack={goHome} onOpenQuizSection={startSelection} />
           </Suspense>
         )}
 
@@ -1104,7 +1127,7 @@ function SaveNotification({ notification, onClose }) {
   );
 }
 
-function Sidebar({ open, activeNav, user, onClose, onHome, onProgress, onProfile, onAdmin, onLogout }) {
+function Sidebar({ open, activeNav, user, onClose, onHome, onKitab, onProgress, onProfile, onAdmin, onLogout }) {
   return (
     <>
       <aside className={`sidebar ${open ? 'open' : ''}`} aria-hidden={!open} inert={!open}>
@@ -1124,6 +1147,14 @@ function Sidebar({ open, activeNav, user, onClose, onHome, onProgress, onProfile
             onClick={onHome}
           >
             <LayoutDashboard size={17} /> Beranda
+          </button>
+          <button
+            type="button"
+            className={activeNav === 'kitab' ? 'active' : ''}
+            aria-current={activeNav === 'kitab' ? 'page' : undefined}
+            onClick={onKitab}
+          >
+            <BookOpen size={17} /> Pustaka Kitab
           </button>
           <button
             type="button"

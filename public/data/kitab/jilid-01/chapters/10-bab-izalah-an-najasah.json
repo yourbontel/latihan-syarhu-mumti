@@ -1,0 +1,34 @@
+{
+  "schemaVersion": "1.0.0",
+  "bookId": "syarhu-mumti-jilid-01",
+  "chapterId": "j1-10-bab-izalah-an-najasah",
+  "code": "10",
+  "titleId": "Bab Izalah an-Najasah",
+  "titleAr": "باب إزالة النجاسة",
+  "titleArHarakat": "بَابُ إِزَالَةِ النَّجَاسَةِ",
+  "pageStart": 414,
+  "pageEnd": 463,
+  "status": "template_ready",
+  "linkedQuizModule": null,
+  "pages": [
+    {
+      "pageNumber": 414,
+      "status": "empty",
+      "sectionTitleAr": "باب إزالة النجاسة",
+      "sectionTitleId": "Bab Izalah an-Najasah",
+      "blocks": [
+        {
+          "id": "p414-b1",
+          "type": "heading",
+          "textAr": "باب إزالة النجاسة",
+          "textArHarakat": "بَابُ إِزَالَةِ النَّجَاسَةِ",
+          "translationId": "Bab Izalah an-Najasah",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        }
+      ],
+      "footnotes": [],
+      "audioRef": null
+    }
+  ]
+}

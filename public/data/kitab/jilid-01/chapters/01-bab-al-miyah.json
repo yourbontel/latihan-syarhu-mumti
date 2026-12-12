@@ -1,0 +1,65 @@
+{
+  "schemaVersion": "1.0.0",
+  "bookId": "syarhu-mumti-jilid-01",
+  "chapterId": "j1-01-bab-al-miyah",
+  "code": "01",
+  "titleId": "Kitab ath-Thaharah — Bab al-Miyah",
+  "titleAr": "كتاب الطهارة — باب المياه",
+  "titleArHarakat": "كِتَابُ الطَّهَارَةِ — بَابُ الْمِيَاهِ",
+  "pageStart": 25,
+  "pageEnd": 67,
+  "status": "template_ready",
+  "linkedQuizModule": "halaman-25-26",
+  "pages": [
+    {
+      "pageNumber": 25,
+      "status": "empty",
+      "sectionTitleAr": "كتاب الطهارة — باب المياه",
+      "sectionTitleId": "Kitab ath-Thaharah — Bab al-Miyah",
+      "blocks": [
+        {
+          "id": "p25-b1",
+          "type": "heading",
+          "textAr": "كتاب الطهارة",
+          "textArHarakat": "كِتَابُ الطَّهَارَةِ",
+          "translationId": "Kitab ath-Thaharah (Bersuci)",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        },
+        {
+          "id": "p25-b2",
+          "type": "matan",
+          "textAr": "[Isi teks matan Zadul Mustaqni' halaman 25 tanpa harakat untuk pencarian]",
+          "textArHarakat": "[Isi teks matan Zadul Mustaqni' halaman 25 dengan harakat lengkap]",
+          "translationId": null,
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        },
+        {
+          "id": "p25-b3",
+          "type": "syarh",
+          "textAr": "[Isi paragraf Syarh Syaikh al-Utsaimin halaman 25 tanpa harakat]",
+          "textArHarakat": "[Isi paragraf Syarh Syaikh al-Utsaimin halaman 25 berharakat]",
+          "translationId": null,
+          "footnoteRefs": [
+            1
+          ],
+          "quizQuestionIds": []
+        }
+      ],
+      "footnotes": [
+        {
+          "number": 1,
+          "textAr": "[Isi catatan kaki / takhrij hadits Umar bin Sulaiman al-Hafyan untuk rujukan [1]]",
+          "textArHarakat": null,
+          "translationId": null
+        }
+      ],
+      "audioRef": {
+        "driveFileId": null,
+        "startSeconds": null,
+        "endSeconds": null
+      }
+    }
+  ]
+}

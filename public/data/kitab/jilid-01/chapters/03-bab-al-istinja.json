@@ -1,0 +1,34 @@
+{
+  "schemaVersion": "1.0.0",
+  "bookId": "syarhu-mumti-jilid-01",
+  "chapterId": "j1-03-bab-al-istinja",
+  "code": "03",
+  "titleId": "Bab al-Istinja'",
+  "titleAr": "باب الاستنجاء",
+  "titleArHarakat": "بَابُ الِاسْتِنْجَاءِ",
+  "pageStart": 99,
+  "pageEnd": 143,
+  "status": "template_ready",
+  "linkedQuizModule": null,
+  "pages": [
+    {
+      "pageNumber": 99,
+      "status": "empty",
+      "sectionTitleAr": "باب الاستنجاء",
+      "sectionTitleId": "Bab al-Istinja'",
+      "blocks": [
+        {
+          "id": "p99-b1",
+          "type": "heading",
+          "textAr": "باب الاستنجاء",
+          "textArHarakat": "بَابُ الِاسْتِنْجَاءِ",
+          "translationId": "Bab al-Istinja'",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        }
+      ],
+      "footnotes": [],
+      "audioRef": null
+    }
+  ]
+}

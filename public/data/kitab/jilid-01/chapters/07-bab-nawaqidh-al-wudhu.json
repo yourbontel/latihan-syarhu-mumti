@@ -1,0 +1,34 @@
+{
+  "schemaVersion": "1.0.0",
+  "bookId": "syarhu-mumti-jilid-01",
+  "chapterId": "j1-07-bab-nawaqidh-al-wudhu",
+  "code": "07",
+  "titleId": "Bab Nawaqidh al-Wudhu'",
+  "titleAr": "باب نواقض الوضوء",
+  "titleArHarakat": "بَابُ نَوَاقِضِ الْوُضُوءِ",
+  "pageStart": 268,
+  "pageEnd": 332,
+  "status": "template_ready",
+  "linkedQuizModule": null,
+  "pages": [
+    {
+      "pageNumber": 268,
+      "status": "empty",
+      "sectionTitleAr": "باب نواقض الوضوء",
+      "sectionTitleId": "Bab Nawaqidh al-Wudhu'",
+      "blocks": [
+        {
+          "id": "p268-b1",
+          "type": "heading",
+          "textAr": "باب نواقض الوضوء",
+          "textArHarakat": "بَابُ نَوَاقِضِ الْوُضُوءِ",
+          "translationId": "Bab Nawaqidh al-Wudhu'",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        }
+      ],
+      "footnotes": [],
+      "audioRef": null
+    }
+  ]
+}
