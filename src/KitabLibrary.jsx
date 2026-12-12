@@ -63,7 +63,6 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
   // Reader preferences
   const [fontSize, setFontSize] = useState(21);
   const [showHarakat, setShowHarakat] = useState(true);
-  const [readerMode, setReaderMode] = useState('matan-syarh'); // 'matan-syarh' | 'split'
   const [showTocDrawer, setShowTocDrawer] = useState(false);
 
   // Local bookmarks & notes keyed per user
@@ -547,7 +546,7 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
                       }`}
                       onClick={() => openChapterInReader(ch)}
                     >
-                      Buka Template →
+                      {ch.digitizedPages > 0 ? `Baca (${ch.digitizedPages} hlm) →` : 'Buka Template →'}
                     </button>
                   </div>
                 </div>
@@ -589,23 +588,6 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
             </div>
 
             <div className="kitab-rt-controls">
-              <div className="kitab-segmented" role="group" aria-label="Mode tampilan baca">
-                <button
-                  type="button"
-                  className={readerMode === 'matan-syarh' ? 'active' : ''}
-                  onClick={() => setReaderMode('matan-syarh')}
-                >
-                  Matan + Syarh
-                </button>
-                <button
-                  type="button"
-                  className={readerMode === 'split' ? 'active' : ''}
-                  onClick={() => setReaderMode('split')}
-                >
-                  Split Terjemah
-                </button>
-              </div>
-
               <div className="kitab-font-ctrl" role="group" aria-label="Ukuran huruf Arab">
                 <button
                   type="button"
@@ -722,12 +704,7 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
                       const isMatan = block.type === 'matan';
                       const isHeading = block.type === 'heading';
                       return (
-                        <div
-                          key={block.id}
-                          className={`kitab-block kitab-block-${block.type} ${
-                            readerMode === 'split' ? 'is-split' : ''
-                          }`}
-                        >
+                        <div key={block.id} className={`kitab-block kitab-block-${block.type}`}>
                           {isMatan && (
                             <div className="kitab-block-label-row">
                               <span className="pill-badge">MATAN ZADUL MUSTAQNI'</span>
@@ -741,7 +718,7 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
                             </div>
                           )}
 
-                          <div className={`kitab-block-content ${readerMode === 'split' ? 'split-cols' : ''}`}>
+                          <div className="kitab-block-content">
                             <p
                               className={`kitab-ar-text ${isHeading ? 'is-heading' : ''}`}
                               dir="rtl"
@@ -759,16 +736,6 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
                                   </sup>
                                 ))}
                             </p>
-
-                            {readerMode === 'split' && (
-                              <div className="kitab-translation-col">
-                                <span className="eyebrow">Terjemah / Ringkasan</span>
-                                <p>
-                                  {block.translationId ||
-                                    'Slot terjemah bahasa Indonesia siap diisi pada field translationId di file JSON bab ini.'}
-                                </p>
-                              </div>
-                            )}
                           </div>
                         </div>
                       );
