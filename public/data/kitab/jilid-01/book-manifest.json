@@ -58,8 +58,8 @@
       "linkedQuizModule": null,
       "audioDriveFolderId": null,
       "pageCount": 4,
-      "status": "template_ready",
-      "digitizedPages": 0
+      "status": "ocr_draft",
+      "digitizedPages": 4
     },
     {
       "id": "j1-00b-muqaddimah",
@@ -75,8 +75,8 @@
       "linkedQuizModule": "halaman-5-24",
       "audioDriveFolderId": null,
       "pageCount": 20,
-      "status": "template_ready",
-      "digitizedPages": 0
+      "status": "verified",
+      "digitizedPages": 20
     },
     {
       "id": "j1-01-bab-al-miyah",
@@ -93,7 +93,7 @@
       "audioDriveFolderId": null,
       "pageCount": 43,
       "status": "in_progress",
-      "digitizedPages": 3
+      "digitizedPages": 43
     },
     {
       "id": "j1-02-bab-al-aniyah",
@@ -109,8 +109,8 @@
       "linkedQuizModule": null,
       "audioDriveFolderId": null,
       "pageCount": 31,
-      "status": "template_ready",
-      "digitizedPages": 0
+      "status": "ocr_draft",
+      "digitizedPages": 31
     },
     {
       "id": "j1-03-bab-al-istinja",
@@ -126,8 +126,8 @@
       "linkedQuizModule": null,
       "audioDriveFolderId": null,
       "pageCount": 45,
-      "status": "template_ready",
-      "digitizedPages": 0
+      "status": "ocr_draft",
+      "digitizedPages": 45
     },
     {
       "id": "j1-04-bab-as-siwak",
@@ -143,8 +143,8 @@
       "linkedQuizModule": null,
       "audioDriveFolderId": null,
       "pageCount": 38,
-      "status": "template_ready",
-      "digitizedPages": 0
+      "status": "ocr_draft",
+      "digitizedPages": 38
     },
     {
       "id": "j1-05-bab-furudh-al-wudhu",
@@ -160,8 +160,8 @@
       "linkedQuizModule": null,
       "audioDriveFolderId": null,
       "pageCount": 40,
-      "status": "template_ready",
-      "digitizedPages": 0
+      "status": "ocr_draft",
+      "digitizedPages": 40
     },
     {
       "id": "j1-06-bab-mash-al-khuffain",
@@ -177,8 +177,8 @@
       "linkedQuizModule": null,
       "audioDriveFolderId": null,
       "pageCount": 46,
-      "status": "template_ready",
-      "digitizedPages": 0
+      "status": "ocr_draft",
+      "digitizedPages": 46
     },
     {
       "id": "j1-07-bab-nawaqidh-al-wudhu",
@@ -194,8 +194,8 @@
       "linkedQuizModule": null,
       "audioDriveFolderId": null,
       "pageCount": 65,
-      "status": "template_ready",
-      "digitizedPages": 0
+      "status": "ocr_draft",
+      "digitizedPages": 65
     },
     {
       "id": "j1-08-bab-al-ghusl",
@@ -211,8 +211,8 @@
       "linkedQuizModule": null,
       "audioDriveFolderId": null,
       "pageCount": 40,
-      "status": "template_ready",
-      "digitizedPages": 0
+      "status": "ocr_draft",
+      "digitizedPages": 40
     },
     {
       "id": "j1-09-bab-at-tayammum",
@@ -228,8 +228,8 @@
       "linkedQuizModule": null,
       "audioDriveFolderId": null,
       "pageCount": 41,
-      "status": "template_ready",
-      "digitizedPages": 0
+      "status": "ocr_draft",
+      "digitizedPages": 41
     },
     {
       "id": "j1-10-bab-izalah-an-najasah",
@@ -245,8 +245,8 @@
       "linkedQuizModule": null,
       "audioDriveFolderId": null,
       "pageCount": 50,
-      "status": "template_ready",
-      "digitizedPages": 0
+      "status": "ocr_draft",
+      "digitizedPages": 50
     },
     {
       "id": "j1-11-bab-al-haidh",
@@ -262,8 +262,8 @@
       "linkedQuizModule": null,
       "audioDriveFolderId": null,
       "pageCount": 57,
-      "status": "template_ready",
-      "digitizedPages": 0
+      "status": "ocr_draft",
+      "digitizedPages": 57
     },
     {
       "id": "j1-12-al-fihris",
@@ -279,8 +279,8 @@
       "linkedQuizModule": null,
       "audioDriveFolderId": null,
       "pageCount": 24,
-      "status": "template_ready",
-      "digitizedPages": 0
+      "status": "ocr_draft",
+      "digitizedPages": 24
     }
   ]
 }

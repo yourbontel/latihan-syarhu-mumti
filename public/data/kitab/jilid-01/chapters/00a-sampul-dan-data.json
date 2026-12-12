@@ -8,20 +8,194 @@
   "titleArHarakat": "الْغِلَافُ وَالْبَيَانَاتُ",
   "pageStart": 1,
   "pageEnd": 4,
-  "status": "template_ready",
+  "status": "ocr_draft",
   "linkedQuizModule": null,
   "pages": [
     {
       "pageNumber": 1,
-      "status": "empty",
-      "sectionTitleAr": "الغلاف والبيانات",
-      "sectionTitleId": "Sampul, Basmalah & Data Penerbitan",
+      "status": "ocr_draft",
+      "sectionTitleAr": "",
+      "sectionTitleId": "",
       "blocks": [
         {
           "id": "p1-b1",
-          "type": "heading",
-          "textAr": "الغلاف والبيانات",
-          "textArHarakat": "الْغِلَافُ وَالْبَيَانَاتُ",
+          "type": "syarh",
+          "textAr": "١ , ض 7 1 1 , ستسلة نات تفتية الصتررب لح عنمب 2) ا",
+          "textArHarakat": "١ , ض 7 1 1 , ستسلة نات تَفتية الِصتررب لح عنمب 2) ا",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        },
+        {
+          "id": "p1-b2",
+          "type": "syarh",
+          "textAr": "١ 4 وو م .”٠ن يم",
+          "textArHarakat": "١ 4 وو م .”٠ن يم",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        },
+        {
+          "id": "p1-b4",
+          "type": "syarh",
+          "textAr": "١ 4 8 ب  الزع :",
+          "textArHarakat": "١ 4 8 ب ْ الزع :",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        },
+        {
+          "id": "p1-b5",
+          "type": "syarh",
+          "textAr": "راز تنيع لقضيلة الي الحامة  صصح لشي",
+          "textArHarakat": "راز تنيع لقَضيلَة الي الحامة ًِ صصح لشي",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        },
+        {
+          "id": "p1-b6",
+          "type": "syarh",
+          "textAr": "قرالا ولواليه اسل ل",
+          "textArHarakat": "قرالا ولواليٌه اسل ل",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        },
+        {
+          "id": "p1-b7",
+          "type": "syarh",
+          "textAr": "ربحلا نو احضان المجلدالأوات حدارابرالجوني 2 بع بابشراف ريس الب صر صاي اتج الية 5",
+          "textArHarakat": "ربحلا نو احضانٌ المجلدالأواتَ حدارابرالجوني 2 بع بابشراف ريس الب صر صََاي اتج الِيَةٍ 5",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        }
+      ],
+      "footnotes": [],
+      "audioRef": null
+    },
+    {
+      "pageNumber": 2,
+      "status": "ocr_draft",
+      "sectionTitleAr": "",
+      "sectionTitleId": "",
+      "blocks": [
+        {
+          "id": "p2-b1",
+          "type": "syarh",
+          "textAr": "1 إن انا 7",
+          "textArHarakat": "1 إن انا 7",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        },
+        {
+          "id": "p2-b4",
+          "type": "syarh",
+          "textAr": "ل من",
+          "textArHarakat": "ل من",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        }
+      ],
+      "footnotes": [],
+      "audioRef": null
+    },
+    {
+      "pageNumber": 3,
+      "status": "ocr_draft",
+      "sectionTitleAr": "",
+      "sectionTitleId": "",
+      "blocks": [
+        {
+          "id": "p3-b1",
+          "type": "syarh",
+          "textAr": "ض - سلت-تتد ةل-ؤ!د!ذدتدود!دةولدلك مسرل - ض ,",
+          "textArHarakat": "ض ٍِ- سلت-تتد ةل-ؤ!د!ذدتدود!دةولدلك مسرل -ٍِ ض ,",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        },
+        {
+          "id": "p3-b3",
+          "type": "syarh",
+          "textAr": "١ 20 ١ 27 سس عا ب زاد القع 1 , 2",
+          "textArHarakat": "١ 20 ١ 27 سس عا ب زاد القع 1 , 2",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        }
+      ],
+      "footnotes": [],
+      "audioRef": null
+    },
+    {
+      "pageNumber": 4,
+      "status": "ocr_draft",
+      "sectionTitleAr": "",
+      "sectionTitleId": "",
+      "blocks": [
+        {
+          "id": "p4-b1",
+          "type": "syarh",
+          "textAr": "1 (ح) دار ابن الجوزي للنشر والتوزيع» 1877ه  فهرسة مكتبة الملك فهد الوطنية أثناء النشر العثيمين» محمد الصالح الشرح الممتع على زاد المستقنع/ تحقيق عمر سليمان الحفيان . الدمام 4 ص ا سم",
+          "textArHarakat": "1 (ح) دار ابن الجوزي للنشر والتوزيع» 1877ه ْ فهرسة مكتبة الملك فهد الوطنية أثناء النشر العثيمين» محمد الصالح الشرح الممتع على زاد المستقنع/ تحقيق عمر سليمان الحفيان . الدمام 4 ص ا سم",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        },
+        {
+          "id": "p4-b2",
+          "type": "syarh",
+          "textAr": "ردمك: 6 - 18 - 7/57 - 4566 (مجموعة) 16-4 57 نكحة (ج١) ا ١ الفقه الحنيلى أ الحفيان» عمر سليمان (محقق) ب العنوان ديوي ١/4 1/7",
+          "textArHarakat": "ردمك: 6 - 18 - 7/57 - 4566 (مجموعة) 16-4 57 نكحة (ج١) ا ١ الفقه الحنيلى أ الحفيان» عمر سليمان (محقق) ب العنوان ديوي ١/4 1/7",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        },
+        {
+          "id": "p4-b3",
+          "type": "syarh",
+          "textAr": "0 (فتوى حجن ١. 1 ا اج 20 ب ل رسيو \"ع 0 - الال اتات طبه لوزيوه تان بد مجح اص رم\" ول لاسرا م رض نكم سم الب رين سا الى لزن دلا قاا2",
+          "textArHarakat": "0 (فتوى حجن ١. 1 ا اج 20 ب ل رسيو \"ع 0 - الال اتات طبه لوزيوه تان بد مجح اص رم\" ول لاسرا م رض نكم سم الب رين سا الى لزن دلا قاا2",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        },
+        {
+          "id": "p4-b4",
+          "type": "syarh",
+          "textAr": "ء",
+          "textArHarakat": "ءِ",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        },
+        {
+          "id": "p4-b5",
+          "type": "syarh",
+          "textAr": "ب سات -",
+          "textArHarakat": "ب سات -",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        },
+        {
+          "id": "p4-b6",
+          "type": "syarh",
+          "textAr": "الصلمه الاوذ ا > زوالقع ٠25١",
+          "textArHarakat": "الصَلْمَهُ الاوذٍ ا > زوالقع ٠25١",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        },
+        {
+          "id": "p4-b9",
+          "type": "syarh",
+          "textAr": "حي تح",
+          "textArHarakat": "حي تح",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        },
+        {
+          "id": "p4-b10",
+          "type": "syarh",
+          "textAr": "9- ل بوالجونى الت عر الور",
+          "textArHarakat": "9- ل بوالجونى الت عر الور",
+          "footnoteRefs": [],
+          "quizQuestionIds": []
+        },
+        {
+          "id": "p4-b11",
+          "type": "syarh",
+          "textAr": "الملمككة الع تيه السكودية الدمام. شارع النخلدون .ات : 11 تفكثم - 18 0/ا11م- 1علا1ثم صرب :485 الرمزالريدي : 71871 فا كس :٠٠٠؟1كم البحتاء الهفوف شنارع أحامكة - ت:2؟7أفدة هجتحدة : ت: محمد 5 اجات بت ةيحد 0 ال لللسللللللل©8ؤ8 >+:-<7بوسم ...1 ل",
+          "textArHarakat": "الملمككة العَ تيه السكوديّة الدمام. شارع النخلدون .ات : 11 تفكثم - 18 0/ا11م- 1علا1ثم صرب :485 الرمزالريدي : 71871 فا كس :٠٠٠؟1كم البحتاء الهفوف شنارع أحَامكَة - ت:2؟7أفدة هجتحدة : ت: محمد 5 اجات بت ةيحد 0 ال لللسللللللل©8ؤ8 >+:-<7بوسم ...1 ل",
           "footnoteRefs": [],
           "quizQuestionIds": []
         }
