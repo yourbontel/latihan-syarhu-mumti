@@ -5,6 +5,7 @@ import {
   Bookmark,
   BookmarkCheck,
   BookOpen,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   FileText,
@@ -19,6 +20,7 @@ import {
   Sparkles,
   Trash2,
   Volume2,
+  X,
 } from 'lucide-react';
 import './kitab.css';
 
@@ -27,6 +29,14 @@ const STORAGE_PREFIX = 'mumti_kitab_v1';
 
 const ARABIC_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
 const toArabicNum = (n) => String(n).replace(/\d/g, (d) => ARABIC_DIGITS[Number(d)]);
+
+function formatChapterLabel(ch) {
+  if (!ch) return '';
+  if (ch.code === '00a') return 'Bagian Awal';
+  if (ch.code === '00b') return 'Muqaddimah';
+  if (ch.code === 'Fihris') return 'Al-Fihris';
+  return `Bab ${ch.code}`;
+}
 
 function loadJsonStorage(key, fallback) {
   try {
@@ -54,27 +64,33 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [groupFilter, setGroupFilter] = useState('all'); // 'all' | 'thaharah' | 'quiz' | 'pending'
 
-  const [activeChapterId, setActiveChapterId] = useState('j1-01-bab-al-miyah');
+  // Local bookmarks, notes & last read keyed per user
+  const userKey = user?.id || user?.email || 'guest';
+  const bookmarksKey = `${STORAGE_PREFIX}_bookmarks_${userKey}`;
+  const notesKey = `${STORAGE_PREFIX}_notes_${userKey}`;
+  const lastReadKey = `${STORAGE_PREFIX}_lastread_${userKey}`;
+
+  const [lastRead, setLastRead] = useState(() => loadJsonStorage(lastReadKey, null));
+  const [activeChapterId, setActiveChapterId] = useState(
+    () => loadJsonStorage(lastReadKey, null)?.chapterId || 'j1-01-bab-al-miyah'
+  );
   const [chapterData, setChapterData] = useState(null);
   const [loadingChapter, setLoadingChapter] = useState(false);
   const [chapterError, setChapterError] = useState('');
   const [pageIdx, setPageIdx] = useState(0);
+  const [jumpInput, setJumpInput] = useState('');
 
   // Reader preferences
-  const [fontSize, setFontSize] = useState(21);
+  const [fontSize, setFontSize] = useState(22);
   const [showHarakat, setShowHarakat] = useState(true);
   const [showTocDrawer, setShowTocDrawer] = useState(false);
-
-  // Local bookmarks & notes keyed per user
-  const userKey = user?.id || user?.email || 'guest';
-  const bookmarksKey = `${STORAGE_PREFIX}_bookmarks_${userKey}`;
-  const notesKey = `${STORAGE_PREFIX}_notes_${userKey}`;
 
   const [bookmarks, setBookmarks] = useState(() => loadJsonStorage(bookmarksKey, []));
   const [notesByPage, setNotesByPage] = useState(() => loadJsonStorage(notesKey, {}));
   const [noteDraft, setNoteDraft] = useState('');
 
   const chapterCacheRef = useRef(new Map());
+  const readerTopRef = useRef(null);
 
   const fetchManifest = async () => {
     setLoadingManifest(true);
@@ -95,15 +111,34 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
     fetchManifest();
   }, []);
 
-  const loadChapter = async (chapter) => {
+  const resolvePageIndex = (data, targetPage) => {
+    const pages = data?.pages || [];
+    if (!pages.length) return 0;
+    if (targetPage === 'last') return pages.length - 1;
+    if (typeof targetPage === 'number') {
+      const foundIdx = pages.findIndex((p) => p.pageNumber === targetPage);
+      return foundIdx >= 0 ? foundIdx : 0;
+    }
+    return 0;
+  };
+
+  const scrollReaderToTop = () => {
+    if (readerTopRef.current && typeof readerTopRef.current.scrollIntoView === 'function') {
+      readerTopRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const loadChapter = async (chapter, targetPage = 'first') => {
     if (!chapter) return;
     setActiveChapterId(chapter.id);
-    setPageIdx(0);
     setChapterError('');
 
     const cached = chapterCacheRef.current.get(chapter.id);
     if (cached) {
       setChapterData(cached);
+      setPageIdx(resolvePageIndex(cached, targetPage));
       return;
     }
 
@@ -114,24 +149,54 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
       const data = await res.json();
       chapterCacheRef.current.set(chapter.id, data);
       setChapterData(data);
+      setPageIdx(resolvePageIndex(data, targetPage));
     } catch {
       setChapterError(`Gagal memuat data ${chapter.titleId}.`);
       setChapterData(null);
+      setPageIdx(0);
     } finally {
       setLoadingChapter(false);
     }
   };
 
-  const openChapterInReader = (chapter) => {
+  const openChapterInReader = (chapter, targetPage = 'first') => {
     setSubView('reader');
     setShowTocDrawer(false);
-    loadChapter(chapter);
+    loadChapter(chapter, targetPage);
   };
 
   const chapters = manifest?.chapters || [];
   const activeChapterMeta = useMemo(
     () => chapters.find((c) => c.id === activeChapterId) || chapters[2] || chapters[0] || null,
     [chapters, activeChapterId]
+  );
+
+  const jumpToPageNumber = (rawNum) => {
+    const num = Number(rawNum);
+    if (!Number.isFinite(num) || !manifest) return false;
+    const clamped = Math.max(1, Math.min(manifest.totalPages, Math.floor(num)));
+    const targetChapter = chapters.find((c) => clamped >= c.pageStart && clamped <= c.pageEnd);
+    if (!targetChapter) return false;
+    if (targetChapter.id === activeChapterId && chapterData) {
+      setSubView('reader');
+      setPageIdx(resolvePageIndex(chapterData, clamped));
+      scrollReaderToTop();
+    } else {
+      openChapterInReader(targetChapter, clamped);
+    }
+    return true;
+  };
+
+  const handleJumpSubmit = (e) => {
+    e.preventDefault();
+    if (jumpToPageNumber(jumpInput)) {
+      setJumpInput('');
+    }
+  };
+
+  const pendingCount = useMemo(
+    () => chapters.filter((c) => c.status !== 'verified').length,
+    [chapters]
   );
 
   const filteredChapters = useMemo(() => {
@@ -155,9 +220,38 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
   const isBookmarked = pageKey ? bookmarks.includes(pageKey) : false;
   const currentPageNotes = pageKey ? notesByPage[pageKey] || [] : [];
 
+  // Save last read position whenever reader displays a page
+  useEffect(() => {
+    if (subView === 'reader' && currentPage && activeChapterMeta) {
+      const nextLastRead = {
+        chapterId: activeChapterMeta.id,
+        chapterTitleId: activeChapterMeta.titleId,
+        pageNumber: currentPage.pageNumber,
+      };
+      setLastRead(nextLastRead);
+      saveJsonStorage(lastReadKey, nextLastRead);
+    }
+  }, [subView, currentPage?.pageNumber, activeChapterMeta?.id, lastReadKey]);
+
+  const parsedBookmarks = useMemo(() => {
+    return bookmarks
+      .map((key) => {
+        const m = /^j1-p(\d+)$/.exec(key);
+        return m ? { key, pageNumber: Number(m[1]) } : null;
+      })
+      .filter(Boolean)
+      .sort((a, b) => a.pageNumber - b.pageNumber);
+  }, [bookmarks]);
+
   const toggleBookmark = () => {
     if (!pageKey) return;
     const next = isBookmarked ? bookmarks.filter((k) => k !== pageKey) : [...bookmarks, pageKey];
+    setBookmarks(next);
+    saveJsonStorage(bookmarksKey, next);
+  };
+
+  const removeBookmarkByKey = (key) => {
+    const next = bookmarks.filter((k) => k !== key);
     setBookmarks(next);
     saveJsonStorage(bookmarksKey, next);
   };
@@ -189,15 +283,26 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
   const goPrevPage = () => {
     if (pageIdx > 0) {
       setPageIdx((i) => i - 1);
+      scrollReaderToTop();
     } else if (activeChapterIdx > 0) {
-      loadChapter(chapters[activeChapterIdx - 1]);
+      loadChapter(chapters[activeChapterIdx - 1], 'last');
+      scrollReaderToTop();
     }
   };
   const goNextPage = () => {
     if (chapterData?.pages && pageIdx < chapterData.pages.length - 1) {
       setPageIdx((i) => i + 1);
+      scrollReaderToTop();
     } else if (activeChapterIdx >= 0 && activeChapterIdx < chapters.length - 1) {
-      loadChapter(chapters[activeChapterIdx + 1]);
+      loadChapter(chapters[activeChapterIdx + 1], 'first');
+      scrollReaderToTop();
+    }
+  };
+
+  const scrollToFootnote = (fnNumber) => {
+    const el = document.getElementById(`kitab-fn-${fnNumber}`);
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
   };
 
@@ -233,6 +338,17 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
 
   const totalMapped = chapters.length;
   const totalDigitized = chapters.reduce((acc, c) => acc + (c.digitizedPages || 0), 0);
+  const verifiedChaptersCount = chapters.filter((c) => c.status === 'verified').length;
+  const isFullyVerified = verifiedChaptersCount === totalMapped && totalDigitized >= manifest.totalPages;
+  const progressPct = Math.min(100, Math.round((totalDigitized / Math.max(1, manifest.totalPages)) * 100));
+  const hasyiyahFontSize = Math.max(15, Math.round(fontSize * 0.78));
+
+  const tocFilters = [
+    ['all', `Semua Bagian (${chapters.length})`],
+    ['thaharah', 'Kitab ath-Thaharah (11 Bab)'],
+    ['quiz', `Ada Kuis Terkait (${chapters.filter((c) => c.linkedQuizModule).length})`],
+    ...(pendingCount > 0 ? [['pending', `Teks Menyusul (${pendingCount})`]] : []),
+  ];
 
   return (
     <section className="kitab-page">
@@ -268,7 +384,9 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
               className={`kitab-subtab ${subView === 'reader' ? 'active' : ''}`}
               onClick={() => {
                 setSubView('reader');
-                if (!chapterData && activeChapterMeta) loadChapter(activeChapterMeta);
+                if (!chapterData && activeChapterMeta) {
+                  loadChapter(activeChapterMeta, lastRead?.chapterId === activeChapterMeta.id ? lastRead.pageNumber : 'first');
+                }
               }}
             >
               <FileText size={15} /> Pembaca Kitab
@@ -283,11 +401,11 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
         <div className="kitab-overview">
           <header className="kitab-section-head">
             <p className="eyebrow">PUSTAKA DIGITAL MUMTI STUDY</p>
-            <h1>Digitalisasi Kitab Asy-Syarh al-Mumti' — Jilid 1</h1>
+            <h1>Asy-Syarh al-Mumti' 'ala Zadil Mustaqni' — Jilid 1</h1>
             <p className="kitab-lead">
-              Edisi digital terstruktur berbasis {manifest.publisher.edition} {manifest.publisher.nameId} (
-              {manifest.totalPages} halaman) — dilengkapi navigasi 11 bab Kitab ath-Thaharah dan terhubung langsung
-              dengan modul kuis Mumti Study.
+              Edisi digital teks Arab terverifikasi berbasis {manifest.publisher.edition} {manifest.publisher.nameId} (
+              {manifest.totalPages} halaman) — mencakup Matan, Syarh, dan Hasyiyah Takhrij Hadits untuk 11 bab Kitab
+              ath-Thaharah serta terhubung dengan modul kuis Mumti Study.
             </p>
           </header>
 
@@ -322,7 +440,15 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
               <div className="kitab-pill-row">
                 <span className="pill-badge">Jilid 1 · Kitab ath-Thaharah</span>
                 <span className="pill-badge tone-neutral">11 Bab + Muqaddimah</span>
-                <span className="pill-badge tone-warning">Template & Fihris Siap</span>
+                {isFullyVerified ? (
+                  <span className="pill-badge tone-success">
+                    <CheckCircle2 size={13} /> 100% Terverifikasi
+                  </span>
+                ) : (
+                  <span className="pill-badge tone-warning">
+                    {totalDigitized} / {manifest.totalPages} Halaman
+                  </span>
+                )}
               </div>
 
               <div>
@@ -346,37 +472,46 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
                   </strong>
                 </div>
                 <div>
-                  <span className="muted">Status Digitalisasi</span>
+                  <span className="muted">Status Teks Arab</span>
                   <strong>
-                    {totalDigitized > 0
-                      ? `${totalDigitized} / ${manifest.totalPages} halaman terisi`
-                      : 'Kerangka Siap · Teks Menyusul'}
+                    {totalDigitized} / {manifest.totalPages} halaman ({verifiedChaptersCount}/{totalMapped} bagian
+                    terverifikasi)
                   </strong>
                 </div>
               </div>
 
               <div className="kitab-progress-wrap">
                 <div className="kitab-progress-labels">
-                  <span>Progres Tahap 1 — Struktur Fihris & Template Pembaca</span>
+                  <span>Progres Verifikasi Teks Arab Jilid 1</span>
                   <strong>
-                    {totalMapped} / {totalMapped} Bagian Terpetakan
+                    {totalDigitized} / {manifest.totalPages} Halaman ({progressPct}%)
                   </strong>
                 </div>
                 <div className="kitab-progress-track">
-                  <div className="kitab-progress-fill" style={{ width: '100%' }} />
+                  <div className="kitab-progress-fill" style={{ width: `${progressPct}%` }} />
                 </div>
               </div>
 
               <div className="kitab-cta-row">
-                <button
-                  type="button"
-                  className="primary-button"
-                  onClick={() => openChapterInReader(chapters.find((c) => c.code === '01') || chapters[0])}
-                >
-                  <BookOpen size={16} /> Buka Template Pembaca Kitab
-                </button>
+                {lastRead?.pageNumber ? (
+                  <button
+                    type="button"
+                    className="primary-button"
+                    onClick={() => jumpToPageNumber(lastRead.pageNumber)}
+                  >
+                    <BookOpen size={16} /> Lanjutkan Membaca (Hlm. {lastRead.pageNumber})
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="primary-button"
+                    onClick={() => openChapterInReader(chapters.find((c) => c.code === '01') || chapters[0])}
+                  >
+                    <BookOpen size={16} /> Mulai Membaca Kitab
+                  </button>
+                )}
                 <button type="button" className="secondary-button" onClick={() => setSubView('toc')}>
-                  <List size={16} /> Jelajahi Daftar Isi (11 Bab)
+                  <List size={16} /> Jelajahi Daftar Isi ({totalMapped} Bagian)
                 </button>
                 {onOpenQuizSection && (
                   <button
@@ -388,6 +523,26 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
                   </button>
                 )}
               </div>
+
+              {parsedBookmarks.length > 0 && (
+                <div className="kitab-overview-bookmarks">
+                  <span className="muted">
+                    <BookmarkCheck size={13} /> Halaman Ditandai:
+                  </span>
+                  <div className="kitab-bookmarks-pills">
+                    {parsedBookmarks.map((bm) => (
+                      <button
+                        key={bm.key}
+                        type="button"
+                        className="pill-badge tone-warning kitab-action-pill"
+                        onClick={() => jumpToPageNumber(bm.pageNumber)}
+                      >
+                        Hlm. {bm.pageNumber}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -475,12 +630,7 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
 
           <div className="kitab-filter-row">
             <div className="kitab-filter-pills">
-              {[
-                ['all', `Semua Bagian (${chapters.length})`],
-                ['thaharah', 'Kitab ath-Thaharah (11 Bab)'],
-                ['quiz', `Ada Kuis Terkait (${chapters.filter((c) => c.linkedQuizModule).length})`],
-                ['pending', 'Teks Menyusul'],
-              ].map(([id, label]) => (
+              {tocFilters.map(([id, label]) => (
                 <button
                   key={id}
                   type="button"
@@ -546,7 +696,7 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
                       }`}
                       onClick={() => openChapterInReader(ch)}
                     >
-                      {ch.digitizedPages > 0 ? `Baca (${ch.digitizedPages} hlm) →` : 'Buka Template →'}
+                      {ch.digitizedPages > 0 ? `Baca (${ch.digitizedPages} hlm) →` : 'Buka Bab →'}
                     </button>
                   </div>
                 </div>
@@ -555,7 +705,9 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
 
             {filteredChapters.length === 0 && (
               <div className="kitab-empty-row">
-                Tidak ada bab yang cocok dengan pencarian &ldquo;{searchQuery}&rdquo;.
+                {searchQuery.trim()
+                  ? `Tidak ada bab yang cocok dengan pencarian “${searchQuery.trim()}”.`
+                  : 'Tidak ada bagian pada filter ini.'}
               </div>
             )}
           </div>
@@ -564,7 +716,7 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
 
       {/* VIEW 3: READER WORKSPACE */}
       {subView === 'reader' && (
-        <div className="kitab-reader-shell">
+        <div className="kitab-reader-shell" ref={readerTopRef}>
           {/* Reader Toolbar */}
           <div className="kitab-reader-toolbar">
             <div className="kitab-rt-left">
@@ -583,11 +735,29 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
                 <ChevronLeft size={15} /> Fihris
               </button>
               <span className="kitab-rt-crumb">
-                Jilid 1 / {activeChapterMeta ? `${activeChapterMeta.code === '00b' ? 'Muqaddimah' : activeChapterMeta.code === 'Fihris' ? 'Al-Fihris' : `Bab ${activeChapterMeta.code}`}: ${activeChapterMeta.titleId}` : ''}
+                Jilid 1 /{' '}
+                {activeChapterMeta
+                  ? `${formatChapterLabel(activeChapterMeta)}: ${activeChapterMeta.titleId}`
+                  : ''}
               </span>
             </div>
 
             <div className="kitab-rt-controls">
+              <form className="kitab-jump-form" onSubmit={handleJumpSubmit}>
+                <input
+                  type="number"
+                  min={1}
+                  max={manifest.totalPages}
+                  value={jumpInput}
+                  onChange={(e) => setJumpInput(e.target.value)}
+                  placeholder={`Hlm 1–${manifest.totalPages}`}
+                  aria-label="Loncat ke nomor halaman"
+                />
+                <button type="submit" disabled={!jumpInput.trim()}>
+                  Buka
+                </button>
+              </form>
+
               <div className="kitab-font-ctrl" role="group" aria-label="Ukuran huruf Arab">
                 <button
                   type="button"
@@ -644,15 +814,7 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
                       onClick={() => openChapterInReader(ch)}
                     >
                       <div className="kitab-rs-item-top">
-                        <strong>
-                          {ch.code === '00a'
-                            ? 'Bagian Awal'
-                            : ch.code === '00b'
-                            ? 'Muqaddimah'
-                            : ch.code === 'Fihris'
-                            ? 'Al-Fihris'
-                            : `Bab ${ch.code}`}
-                        </strong>
+                        <strong>{formatChapterLabel(ch)}</strong>
                         <span>
                           hlm. {ch.pageStart}–{ch.pageEnd}
                         </span>
@@ -682,9 +844,14 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
               ) : currentPage ? (
                 <article className="kitab-paper-card">
                   <header className="kitab-paper-banner">
-                    <span className="pill-badge">
-                      DAR IBN AL-JAUZI · JILID 1 · HALAMAN {currentPage.pageNumber}
-                    </span>
+                    <div className="kitab-paper-banner-top">
+                      <span className="pill-badge">
+                        DAR IBN AL-JAUZI · JILID 1 · HALAMAN {currentPage.pageNumber}
+                      </span>
+                      <span className="kitab-paper-ar-num" dir="rtl" lang="ar">
+                        ص {toArabicNum(currentPage.pageNumber)}
+                      </span>
+                    </div>
                     <h2 className="kitab-paper-ar-title" dir="rtl" lang="ar">
                       {showHarakat
                         ? chapterData.titleArHarakat || chapterData.titleAr
@@ -693,50 +860,54 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
                     <p className="kitab-paper-id-sub">{chapterData.titleId}</p>
                     {currentPage.status === 'empty' && (
                       <span className="pill-badge tone-warning">
-                        <Sparkles size={13} /> Template Siap — Teks Arab Halaman Ini Menyusul
+                        <Sparkles size={13} /> Teks Arab Halaman Ini Menyusul
                       </span>
                     )}
                   </header>
 
-                  <div className="kitab-blocks-stack">
+                  <div className="kitab-blocks-flow">
                     {currentPage.blocks.map((block) => {
                       const arText = showHarakat && block.textArHarakat ? block.textArHarakat : block.textAr;
                       const isMatan = block.type === 'matan';
                       const isHeading = block.type === 'heading';
+                      const isQuote = block.type === 'hadith' || block.type === 'quran';
                       return (
-                        <div key={block.id} className={`kitab-block kitab-block-${block.type}`}>
+                        <div
+                          key={block.id}
+                          className={`kitab-block kitab-block-${block.type} ${isQuote ? 'kitab-block-quote' : ''}`}
+                        >
                           {isMatan && (
                             <div className="kitab-block-label-row">
                               <span className="pill-badge">MATAN ZADUL MUSTAQNI'</span>
-                              <span className="muted">Blok Matan</span>
-                            </div>
-                          )}
-                          {block.type === 'syarh' && (
-                            <div className="kitab-block-label-row">
-                              <span className="pill-badge tone-neutral">SYARH SYAIKH AL-UTSAIMIN</span>
-                              <span className="muted">Halaman {currentPage.pageNumber}</span>
+                              <span className="kitab-matan-ar-tag" dir="rtl" lang="ar">
+                                متن زاد المستقنع
+                              </span>
                             </div>
                           )}
 
-                          <div className="kitab-block-content">
-                            <p
-                              className={`kitab-ar-text ${isHeading ? 'is-heading' : ''}`}
-                              dir="rtl"
-                              lang="ar"
-                              style={{
-                                fontSize: isHeading ? `${fontSize + 4}px` : `${fontSize}px`,
-                                lineHeight: isHeading ? 1.65 : 1.9,
-                              }}
-                            >
-                              {arText}
-                              {Array.isArray(block.footnoteRefs) &&
-                                block.footnoteRefs.map((fn) => (
-                                  <sup key={fn} className="kitab-fn-ref">
-                                    [{toArabicNum(fn)}]
-                                  </sup>
-                                ))}
-                            </p>
-                          </div>
+                          <p
+                            className={`kitab-ar-text ${isHeading ? 'is-heading' : ''}`}
+                            dir="rtl"
+                            lang="ar"
+                            style={{
+                              fontSize: isHeading ? `${fontSize + 4}px` : `${fontSize}px`,
+                              lineHeight: isHeading ? 1.65 : 2.0,
+                            }}
+                          >
+                            {arText}
+                            {Array.isArray(block.footnoteRefs) &&
+                              block.footnoteRefs.map((fn) => (
+                                <button
+                                  key={fn}
+                                  type="button"
+                                  className="kitab-fn-ref"
+                                  onClick={() => scrollToFootnote(fn)}
+                                  title={`Lihat catatan kaki ${fn}`}
+                                >
+                                  [{toArabicNum(fn)}]
+                                </button>
+                              ))}
+                          </p>
                         </div>
                       );
                     })}
@@ -749,7 +920,14 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
                         HASYIYAH & TAKHRIJ HADITS ({manifest.takhrijId.toUpperCase()})
                       </span>
                       {currentPage.footnotes.map((fn) => (
-                        <p key={fn.number} className="kitab-hasyiyah-item" dir="rtl" lang="ar">
+                        <p
+                          key={fn.number}
+                          id={`kitab-fn-${fn.number}`}
+                          className="kitab-hasyiyah-item"
+                          dir="rtl"
+                          lang="ar"
+                          style={{ fontSize: `${hasyiyahFontSize}px` }}
+                        >
                           <strong>[{toArabicNum(fn.number)}]</strong>{' '}
                           {showHarakat && fn.textArHarakat ? fn.textArHarakat : fn.textAr}
                         </p>
@@ -786,8 +964,43 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
               </div>
             </div>
 
-            {/* Right Study Panel: Notes, Quiz Link, Audio */}
+            {/* Right Study Panel: Bookmarks, Notes, Quiz Link, Audio (when available) */}
             <aside className="kitab-reader-panel">
+              {parsedBookmarks.length > 0 && (
+                <div className="kitab-panel-card">
+                  <div className="kitab-panel-head">
+                    <BookmarkCheck size={16} aria-hidden="true" />
+                    <strong>Halaman Ditandai ({parsedBookmarks.length})</strong>
+                  </div>
+                  <div className="kitab-bookmarks-pills">
+                    {parsedBookmarks.map((bm) => (
+                      <span
+                        key={bm.key}
+                        className={`kitab-bm-chip ${
+                          currentPage?.pageNumber === bm.pageNumber ? 'is-current' : ''
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          className="kitab-bm-jump"
+                          onClick={() => jumpToPageNumber(bm.pageNumber)}
+                        >
+                          Hlm. {bm.pageNumber}
+                        </button>
+                        <button
+                          type="button"
+                          className="kitab-bm-del"
+                          onClick={() => removeBookmarkByKey(bm.key)}
+                          aria-label={`Hapus tanda halaman ${bm.pageNumber}`}
+                        >
+                          <X size={12} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="kitab-panel-card">
                 <div className="kitab-panel-head">
                   <NotebookPen size={16} aria-hidden="true" />
@@ -845,19 +1058,15 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
                 </div>
               )}
 
-              <div className="kitab-panel-card">
-                <div className="kitab-panel-head">
-                  <Volume2 size={16} aria-hidden="true" />
-                  <strong>Audio Kajian Terkait</strong>
+              {currentPage?.audioRef?.driveFileId && (
+                <div className="kitab-panel-card">
+                  <div className="kitab-panel-head">
+                    <Volume2 size={16} aria-hidden="true" />
+                    <strong>Audio Kajian Halaman Ini</strong>
+                  </div>
+                  <span className="pill-badge tone-success">Audio Siap Diputar</span>
                 </div>
-                <p className="muted">
-                  Slot pemutar audio syarh per halaman (siap dihubungkan dengan Google Drive Audio Mumti Study lewat
-                  field <code>audioRef</code>).
-                </p>
-                <span className="pill-badge tone-neutral">
-                  {currentPage?.audioRef?.driveFileId ? 'Audio Siap Diputar' : 'Menunggu Tautan Audio'}
-                </span>
-              </div>
+              )}
             </aside>
           </div>
         </div>
