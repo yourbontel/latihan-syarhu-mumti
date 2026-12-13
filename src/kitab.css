@@ -773,6 +773,7 @@
 }
 
 .kitab-paper-card {
+  position: relative;
   background: var(--bg-surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-xl);
@@ -781,6 +782,140 @@
   display: flex;
   flex-direction: column;
   gap: 22px;
+}
+
+.kitab-paper-card.is-ink-mode {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Stylus Ink Toolbar & Overlay */
+.kitab-ink-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--accent-primary-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.kitab-ink-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.kitab-ink-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border-default);
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.kitab-ink-btn:hover {
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+}
+
+.kitab-ink-btn.is-active {
+  background: var(--accent-primary-soft);
+  border-color: var(--accent-primary-border);
+  color: var(--accent-primary-hover);
+}
+
+.kitab-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 2px solid var(--bg-surface);
+  box-shadow: 0 0 0 1px var(--border-default);
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.kitab-swatch.is-active {
+  transform: scale(1.16);
+  box-shadow: 0 0 0 2px var(--accent-primary);
+}
+
+.kitab-ink-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.kitab-ink-icon-btn:hover:not(:disabled) {
+  background: var(--bg-canvas);
+}
+
+.kitab-ink-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.kitab-ink-icon-btn.is-danger:hover:not(:disabled) {
+  color: var(--status-danger);
+  border-color: var(--status-danger-border);
+  background: var(--status-danger-soft);
+}
+
+.kitab-ink-sync {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding-left: 4px;
+}
+
+.kitab-ink-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 6;
+  pointer-events: none;
+  border-radius: inherit;
+}
+
+.kitab-ink-overlay.is-active {
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.kitab-ink-overlay.is-active.is-stylus-only {
+  touch-action: pan-y;
+}
+
+.kitab-ink-overlay.is-pen {
+  cursor: crosshair;
+}
+
+.kitab-ink-overlay.is-highlighter {
+  cursor: text;
+}
+
+.kitab-ink-overlay.is-eraser {
+  cursor: cell;
 }
 
 .kitab-paper-banner {

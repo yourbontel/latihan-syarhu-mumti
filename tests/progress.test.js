@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import handler, { emptyProgress, mutateProgress, normalizePgConnectionString } from '../server/handler.js';
+import handler, { emptyProgress, mutateProgress, normalizePgConnectionString, validateKitabStrokes } from '../server/handler.js';
 
 const draft = { sectionId: 'all', topic: 'Nahwu', questions: [{ id: 'q1', answer: 0 }], index: 0, answers: [], selected: 0, submitted: true };
 test('draft preserves question order, selection, and submission for resume', () => {
@@ -235,4 +235,19 @@ test('editing a saved session updates answers, score, wrongIds, preserves date, 
   assert.equal(saved.sessions[0].items[2].selected, 'إجابة جديدة');
   assert.deepEqual(saved.wrongIds, []);
   assert.equal(saved.drafts.length, 1);
+});
+
+test('validateKitabStrokes accepts valid pen/highlighter strokes and rejects malformed input', () => {
+  const valid = validateKitabStrokes([
+    { id: 'st_1', tool: 'pen', color: '#dc2626', size: 3.5, points: [[0.123456, 0.234567, 0.654321], [0.5, 0.5]] },
+    { id: 'st_2', tool: 'highlighter', color: '#facc15', size: 18, opacity: 0.36, points: [[0.1, 0.2]] },
+  ]);
+  assert.equal(valid.length, 2);
+  assert.deepEqual(valid[0].points[0], [0.1235, 0.2346, 0.654]);
+  assert.equal(valid[1].opacity, 0.36);
+
+  assert.throws(() => validateKitabStrokes('not-array'), { status: 400 });
+  assert.throws(() => validateKitabStrokes([{ id: 's1', tool: 'brush', color: '#000000', size: 2, points: [[0.1, 0.1]] }]), { status: 400 });
+  assert.throws(() => validateKitabStrokes([{ id: 's1', tool: 'pen', color: 'red', size: 2, points: [[0.1, 0.1]] }]), { status: 400 });
+  assert.throws(() => validateKitabStrokes([{ id: 's1', tool: 'pen', color: '#000000', size: 2, points: [[2.5, 0.1]] }]), { status: 400 });
 });

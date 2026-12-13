@@ -7,6 +7,8 @@ const scryptAsync = promisify(scrypt);
 export const emptyProgress = () => ({ version: 1, sessions: [], wrongIds: [], drafts: [] });
 export const DEFAULT_DRIVE_QUIZ_URL = 'https://drive.google.com/uc?export=download&id=1e8EHq1JCkHtjoqqU30gcqiGKLCgLxCMf';
 const DRIVE_ID_RE = /^[a-zA-Z0-9_-]{10,80}$/;
+const KITAB_PAGE_KEY_RE = /^j\d{1,3}-p\d{1,4}$/;
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const RANGE_HEADER_RE = /^bytes=\d*-\d*(?:,\s*\d*-\d*)*$/i;
 const DRIVE_QUIZ_TTL_MS = 300000;
 const DRIVE_MISS_REFRESH_MS = 60000;
@@ -215,6 +217,7 @@ async function database() {
     await pool.query(`CREATE TABLE IF NOT EXISTS mumti_auth_sessions (token_hash TEXT PRIMARY KEY, user_id UUID NOT NULL REFERENCES mumti_users(id) ON DELETE CASCADE, expires_at TIMESTAMPTZ NOT NULL)`);
     await pool.query(`CREATE INDEX IF NOT EXISTS mumti_auth_sessions_expires_idx ON mumti_auth_sessions (expires_at)`);
     await pool.query(`CREATE TABLE IF NOT EXISTS mumti_progress (user_id UUID PRIMARY KEY REFERENCES mumti_users(id) ON DELETE CASCADE, data JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+    await pool.query(`CREATE TABLE IF NOT EXISTS mumti_kitab_annotations (user_id UUID NOT NULL REFERENCES mumti_users(id) ON DELETE CASCADE, page_key TEXT NOT NULL, strokes JSONB NOT NULL DEFAULT '[]'::jsonb, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (user_id, page_key))`);
   })().catch((e) => { ready = undefined; throw e; });
   await ready;
   return pool;
@@ -234,6 +237,53 @@ async function readBody(req) {
   let text = '';
   for await (const chunk of req) { text += chunk; if (Buffer.byteLength(text) > 1048576) fail('Data terlalu besar.', 413); }
   try { return JSON.parse(text || '{}'); } catch { fail('Data tidak valid.'); }
+}
+
+export function validateKitabStrokes(strokes) {
+  if (!Array.isArray(strokes)) fail('Format coretan tidak valid.');
+  if (strokes.length > 500) fail('Jumlah coretan pada satu halaman melebihi batas (maks. 500 goresan).');
+  const round4 = (n) => Math.round(n * 10000) / 10000;
+  return strokes.map((s) => {
+    if (!s || typeof s !== 'object') fail('Data goresan tidak valid.');
+    const id = typeof s.id === 'string' ? s.id.trim() : '';
+    if (!id || id.length > 64) fail('ID goresan tidak valid.');
+    if (s.tool !== 'pen' && s.tool !== 'highlighter') fail('Jenis alat coret tidak valid.');
+    if (typeof s.color !== 'string' || !HEX_COLOR_RE.test(s.color)) fail('Warna coretan tidak valid.');
+    if (typeof s.size !== 'number' || !Number.isFinite(s.size) || s.size < 0.5 || s.size > 48) {
+      fail('Ukuran pena tidak valid.');
+    }
+    const opacity = s.opacity === undefined ? (s.tool === 'highlighter' ? 0.36 : 1) : s.opacity;
+    if (typeof opacity !== 'number' || !Number.isFinite(opacity) || opacity < 0.05 || opacity > 1) {
+      fail('Transparansi coretan tidak valid.');
+    }
+    if (!Array.isArray(s.points) || s.points.length === 0 || s.points.length > 3000) {
+      fail('Titik goresan tidak valid.');
+    }
+    const points = s.points.map((pt) => {
+      if (!Array.isArray(pt) || pt.length < 2 || pt.length > 3) fail('Koordinat titik tidak valid.');
+      const [x, y, p] = pt;
+      if (
+        typeof x !== 'number' ||
+        typeof y !== 'number' ||
+        !Number.isFinite(x) ||
+        !Number.isFinite(y) ||
+        x < -0.05 ||
+        x > 1.05 ||
+        y < -0.05 ||
+        y > 1.05
+      ) {
+        fail('Koordinat titik di luar batas halaman.');
+      }
+      if (p !== undefined) {
+        if (typeof p !== 'number' || !Number.isFinite(p) || p < 0 || p > 1) {
+          fail('Nilai tekanan stylus tidak valid.');
+        }
+        return [round4(x), round4(y), Math.round(p * 1000) / 1000];
+      }
+      return [round4(x), round4(y)];
+    });
+    return { id, tool: s.tool, color: s.color, size: Math.round(s.size * 10) / 10, opacity: Math.round(opacity * 100) / 100, points };
+  });
 }
 
 export function mutateProgress(current, action, value) {
@@ -339,6 +389,47 @@ export default async function handler(req, res) {
       if (user.role !== 'admin') fail('Akses ditolak. Hanya superadmin yang dapat melihat data peserta.', 403);
       const rows = (await db.query(`SELECT u.id, u.name, u.email, u.role, p.data AS progress, p.updated_at FROM mumti_users u LEFT JOIN mumti_progress p ON p.user_id = u.id WHERE u.role != 'admin' ORDER BY p.updated_at DESC NULLS LAST, u.name ASC`)).rows;
       return send({ participants: rows.map((r) => ({ id: r.id, name: r.name, email: r.email, role: r.role, updatedAt: r.updated_at, progress: r.progress || emptyProgress() })) });
+    }
+    if (route === '/api/kitab-annotations') {
+      if (!user) fail('Silakan masuk kembali untuk mengakses coretan kitab.', 401);
+      if (req.method === 'GET') {
+        const pageKey = (parsedUrl.searchParams.get('pageKey') || '').trim();
+        if (!KITAB_PAGE_KEY_RE.test(pageKey)) fail('Parameter pageKey tidak valid.', 400);
+        const row = (
+          await db.query(
+            'SELECT strokes, updated_at FROM mumti_kitab_annotations WHERE user_id=$1 AND page_key=$2',
+            [user.id, pageKey]
+          )
+        ).rows[0];
+        return send({
+          pageKey,
+          strokes: Array.isArray(row?.strokes) ? row.strokes : [],
+          updatedAt: row?.updated_at ? new Date(row.updated_at).toISOString() : null,
+        });
+      }
+      const input = await readBody(req);
+      const pageKey = typeof input.pageKey === 'string' ? input.pageKey.trim() : '';
+      if (!KITAB_PAGE_KEY_RE.test(pageKey)) fail('Parameter pageKey tidak valid.', 400);
+      const cleanStrokes = validateKitabStrokes(input.strokes);
+      if (cleanStrokes.length === 0) {
+        await db.query('DELETE FROM mumti_kitab_annotations WHERE user_id=$1 AND page_key=$2', [user.id, pageKey]);
+        return send({ pageKey, strokes: [], updatedAt: new Date().toISOString() });
+      }
+      const row = (
+        await db.query(
+          `INSERT INTO mumti_kitab_annotations (user_id, page_key, strokes, updated_at)
+           VALUES ($1, $2, $3::jsonb, NOW())
+           ON CONFLICT (user_id, page_key)
+           DO UPDATE SET strokes = EXCLUDED.strokes, updated_at = NOW()
+           RETURNING updated_at`,
+          [user.id, pageKey, JSON.stringify(cleanStrokes)]
+        )
+      ).rows[0];
+      return send({
+        pageKey,
+        strokes: cleanStrokes,
+        updatedAt: row?.updated_at ? new Date(row.updated_at).toISOString() : new Date().toISOString(),
+      });
     }
     if (route !== '/api/progress') return send({ error: 'Tidak ditemukan.' }, 404);
     if (!user) fail('Silakan masuk kembali untuk menyimpan progres.', 401);

@@ -8,24 +8,57 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Eraser,
+  Eye,
+  EyeOff,
   FileText,
   GraduationCap,
+  Highlighter,
   List,
   LoaderCircle,
   Minus,
   NotebookPen,
+  PenTool,
   Plus,
+  Redo2,
   RotateCcw,
   Search,
   Sparkles,
   Trash2,
+  Undo2,
   Volume2,
   X,
 } from 'lucide-react';
+import KitabInkOverlay from './KitabInkOverlay';
+import {
+  fetchServerAnnotation,
+  loadLocalAnnotation,
+  saveLocalAnnotation,
+  saveServerAnnotation,
+} from './kitabAnnotations';
 import './kitab.css';
 
 const MANIFEST_URL = '/data/kitab/jilid-01/book-manifest.json';
 const STORAGE_PREFIX = 'mumti_kitab_v1';
+
+const PEN_COLORS = [
+  { id: 'ink', label: 'Hitam', hex: '#1f2937' },
+  { id: 'red', label: 'Merah', hex: '#dc2626' },
+  { id: 'blue', label: 'Biru', hex: '#2563eb' },
+  { id: 'green', label: 'Hijau', hex: '#15803d' },
+];
+
+const HIGHLIGHT_COLORS = [
+  { id: 'yellow', label: 'Kuning', hex: '#facc15' },
+  { id: 'mint', label: 'Hijau Muda', hex: '#4ade80' },
+  { id: 'pink', label: 'Merah Muda', hex: '#fb7185' },
+];
+
+const PEN_SIZES = [
+  { label: 'Tipis', value: 2 },
+  { label: 'Sedang', value: 3.5 },
+  { label: 'Tebal', value: 6 },
+];
 
 const ARABIC_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
 const toArabicNum = (n) => String(n).replace(/\d/g, (d) => ARABIC_DIGITS[Number(d)]);
@@ -84,6 +117,21 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
   const [fontSize, setFontSize] = useState(22);
   const [showHarakat, setShowHarakat] = useState(true);
   const [activePanel, setActivePanel] = useState('none'); // 'none' | 'toc' | 'study'
+
+  // Stylus / Ink annotation state (per student, per page)
+  const [inkMode, setInkMode] = useState(false);
+  const [inkVisible, setInkVisible] = useState(true);
+  const [inkTool, setInkTool] = useState('pen'); // 'pen' | 'highlighter' | 'eraser'
+  const [penColor, setPenColor] = useState(PEN_COLORS[0].hex);
+  const [highlightColor, setHighlightColor] = useState(HIGHLIGHT_COLORS[0].hex);
+  const [penSize, setPenSize] = useState(3.5);
+  const [stylusOnly, setStylusOnly] = useState(false);
+  const [pageStrokes, setPageStrokes] = useState([]);
+  const [undoStack, setUndoStack] = useState([]);
+  const [redoStack, setRedoStack] = useState([]);
+  const [inkSyncState, setInkSyncState] = useState('idle'); // 'idle' | 'saving' | 'saved' | 'local'
+  const inkSyncTimerRef = useRef(null);
+  const activePageKeyRef = useRef('');
 
   const [bookmarks, setBookmarks] = useState(() => loadJsonStorage(bookmarksKey, []));
   const [notesByPage, setNotesByPage] = useState(() => loadJsonStorage(notesKey, {}));
@@ -234,6 +282,111 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
       saveJsonStorage(lastReadKey, nextLastRead);
     }
   }, [subView, currentPage?.pageNumber, activeChapterMeta?.id, lastReadKey]);
+
+  // Load per-student ink annotations (IndexedDB instant + server sync)
+  useEffect(() => {
+    activePageKeyRef.current = pageKey;
+    if (inkSyncTimerRef.current) {
+      clearTimeout(inkSyncTimerRef.current);
+      inkSyncTimerRef.current = null;
+    }
+    setUndoStack([]);
+    setRedoStack([]);
+    setInkSyncState('idle');
+
+    if (subView !== 'reader' || !pageKey) {
+      setPageStrokes([]);
+      return undefined;
+    }
+
+    let cancelled = false;
+    (async () => {
+      const local = await loadLocalAnnotation(userKey, pageKey);
+      if (cancelled) return;
+      setPageStrokes(local.strokes || []);
+
+      if (!user) return;
+      try {
+        const remote = await fetchServerAnnotation(pageKey);
+        if (cancelled) return;
+        const remoteTime = remote.updatedAt ? Date.parse(remote.updatedAt) : 0;
+        const localTime = local.updatedAt ? Date.parse(local.updatedAt) : 0;
+        const shouldUseRemote =
+          (remoteTime > localTime && (remote.strokes?.length > 0 || localTime > 0)) ||
+          (!local.strokes?.length && remote.strokes?.length > 0);
+        if (shouldUseRemote) {
+          setPageStrokes(remote.strokes || []);
+          await saveLocalAnnotation(userKey, pageKey, remote.strokes || [], remote.updatedAt || new Date().toISOString());
+        } else if (local.strokes?.length > 0 && localTime > remoteTime) {
+          // Push newer local offline strokes up to server
+          saveServerAnnotation(pageKey, local.strokes).catch(() => {});
+        }
+      } catch {
+        // Offline or server unavailable; keep local IndexedDB strokes silently
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [subView, pageKey, userKey, user]);
+
+  const persistStrokes = (targetPageKey, nextStrokes) => {
+    const nowIso = new Date().toISOString();
+    saveLocalAnnotation(userKey, targetPageKey, nextStrokes, nowIso);
+    if (!user) {
+      setInkSyncState('local');
+      return;
+    }
+    setInkSyncState('saving');
+    if (inkSyncTimerRef.current) clearTimeout(inkSyncTimerRef.current);
+    inkSyncTimerRef.current = setTimeout(async () => {
+      try {
+        const saved = await saveServerAnnotation(targetPageKey, nextStrokes);
+        if (saved?.updatedAt) {
+          saveLocalAnnotation(userKey, targetPageKey, nextStrokes, saved.updatedAt);
+        }
+        if (activePageKeyRef.current === targetPageKey) {
+          setInkSyncState('saved');
+        }
+      } catch {
+        if (activePageKeyRef.current === targetPageKey) {
+          setInkSyncState('local');
+        }
+      }
+    }, 600);
+  };
+
+  const commitPageStrokes = (nextStrokes) => {
+    if (!pageKey) return;
+    setUndoStack((prev) => [...prev.slice(-29), pageStrokes]);
+    setRedoStack([]);
+    setPageStrokes(nextStrokes);
+    persistStrokes(pageKey, nextStrokes);
+  };
+
+  const handleInkUndo = () => {
+    if (!pageKey || undoStack.length === 0) return;
+    const previous = undoStack[undoStack.length - 1];
+    setUndoStack((prev) => prev.slice(0, -1));
+    setRedoStack((prev) => [...prev.slice(-29), pageStrokes]);
+    setPageStrokes(previous);
+    persistStrokes(pageKey, previous);
+  };
+
+  const handleInkRedo = () => {
+    if (!pageKey || redoStack.length === 0) return;
+    const next = redoStack[redoStack.length - 1];
+    setRedoStack((prev) => prev.slice(0, -1));
+    setUndoStack((prev) => [...prev.slice(-29), pageStrokes]);
+    setPageStrokes(next);
+    persistStrokes(pageKey, next);
+  };
+
+  const handleInkClearPage = () => {
+    if (!pageKey || pageStrokes.length === 0) return;
+    commitPageStrokes([]);
+  };
 
   const parsedBookmarks = useMemo(() => {
     return bookmarks
@@ -801,6 +954,23 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
 
               <button
                 type="button"
+                className={`secondary-button small-button kitab-panel-toggle ${inkMode ? 'is-active' : ''}`}
+                onClick={() => {
+                  setInkMode((v) => !v);
+                  if (!inkVisible) setInkVisible(true);
+                }}
+                aria-expanded={inkMode}
+                disabled={!currentPage}
+                title="Coret halaman kitab dengan stylus atau mouse"
+              >
+                <PenTool size={15} /> Coret
+                {pageStrokes.length > 0 && (
+                  <span className="kitab-toggle-count">{pageStrokes.length}</span>
+                )}
+              </button>
+
+              <button
+                type="button"
                 className={`secondary-button small-button kitab-panel-toggle ${
                   activePanel === 'study' ? 'is-active' : ''
                 }`}
@@ -816,6 +986,136 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
               </button>
             </div>
           </div>
+
+          {inkMode && (
+            <div className="kitab-ink-bar" role="toolbar" aria-label="Alat coretan stylus">
+              <div className="kitab-ink-group">
+                <button
+                  type="button"
+                  className={`kitab-ink-btn ${inkTool === 'pen' ? 'is-active' : ''}`}
+                  onClick={() => setInkTool('pen')}
+                  title="Pena"
+                >
+                  <PenTool size={14} /> Pena
+                </button>
+                <button
+                  type="button"
+                  className={`kitab-ink-btn ${inkTool === 'highlighter' ? 'is-active' : ''}`}
+                  onClick={() => setInkTool('highlighter')}
+                  title="Stabilo"
+                >
+                  <Highlighter size={14} /> Stabilo
+                </button>
+                <button
+                  type="button"
+                  className={`kitab-ink-btn ${inkTool === 'eraser' ? 'is-active' : ''}`}
+                  onClick={() => setInkTool('eraser')}
+                  title="Penghapus per goresan"
+                >
+                  <Eraser size={14} /> Hapus
+                </button>
+              </div>
+
+              {inkTool !== 'eraser' && (
+                <div className="kitab-ink-group" role="group" aria-label="Warna coretan">
+                  {(inkTool === 'highlighter' ? HIGHLIGHT_COLORS : PEN_COLORS).map((c) => {
+                    const selected =
+                      inkTool === 'highlighter' ? highlightColor === c.hex : penColor === c.hex;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        className={`kitab-swatch ${selected ? 'is-active' : ''}`}
+                        style={{ backgroundColor: c.hex }}
+                        onClick={() =>
+                          inkTool === 'highlighter' ? setHighlightColor(c.hex) : setPenColor(c.hex)
+                        }
+                        aria-label={`Warna ${c.label}`}
+                        title={c.label}
+                      />
+                    );
+                  })}
+                </div>
+              )}
+
+              {inkTool === 'pen' && (
+                <div className="kitab-ink-group" role="group" aria-label="Ketebalan pena">
+                  {PEN_SIZES.map((s) => (
+                    <button
+                      key={s.label}
+                      type="button"
+                      className={`kitab-ink-btn ${penSize === s.value ? 'is-active' : ''}`}
+                      onClick={() => setPenSize(s.value)}
+                    >
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="kitab-ink-group">
+                <button
+                  type="button"
+                  className={`kitab-ink-btn ${stylusOnly ? 'is-active' : ''}`}
+                  onClick={() => setStylusOnly((v) => !v)}
+                  title="Jika aktif, hanya ujung stylus yang mencoret dan jari tetap bisa menggulir halaman"
+                >
+                  Khusus Stylus: {stylusOnly ? 'Aktif' : 'Semua'}
+                </button>
+              </div>
+
+              <div className="kitab-ink-group kitab-ink-actions">
+                <button
+                  type="button"
+                  className="kitab-ink-icon-btn"
+                  onClick={handleInkUndo}
+                  disabled={undoStack.length === 0}
+                  aria-label="Urungkan coretan"
+                  title="Undo"
+                >
+                  <Undo2 size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="kitab-ink-icon-btn"
+                  onClick={handleInkRedo}
+                  disabled={redoStack.length === 0}
+                  aria-label="Ulangi coretan"
+                  title="Redo"
+                >
+                  <Redo2 size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="kitab-ink-icon-btn"
+                  onClick={() => setInkVisible((v) => !v)}
+                  aria-label={inkVisible ? 'Sembunyikan coretan' : 'Tampilkan coretan'}
+                  title={inkVisible ? 'Sembunyikan coretan' : 'Tampilkan coretan'}
+                >
+                  {inkVisible ? <Eye size={14} /> : <EyeOff size={14} />}
+                </button>
+                <button
+                  type="button"
+                  className="kitab-ink-icon-btn is-danger"
+                  onClick={handleInkClearPage}
+                  disabled={pageStrokes.length === 0}
+                  aria-label="Hapus semua coretan di halaman ini"
+                  title="Bersihkan halaman"
+                >
+                  <Trash2 size={14} />
+                </button>
+                {inkSyncState !== 'idle' && (
+                  <span className="kitab-ink-sync">
+                    {inkSyncState === 'saving'
+                      ? 'Menyimpan…'
+                      : inkSyncState === 'saved'
+                      ? 'Tersimpan'
+                      : 'Tersimpan lokal'}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
 
           <div
             className={`kitab-reader-grid ${activePanel === 'toc' ? 'has-toc' : ''} ${
@@ -881,7 +1181,17 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
                   <p>{chapterError}</p>
                 </div>
               ) : currentPage ? (
-                <article className="kitab-paper-card">
+                <article className={`kitab-paper-card ${inkMode ? 'is-ink-mode' : ''}`}>
+                  <KitabInkOverlay
+                    active={inkMode}
+                    visible={inkVisible}
+                    tool={inkTool}
+                    color={inkTool === 'highlighter' ? highlightColor : penColor}
+                    size={inkTool === 'highlighter' ? 18 : penSize}
+                    stylusOnly={stylusOnly}
+                    strokes={pageStrokes}
+                    onCommitStrokes={commitPageStrokes}
+                  />
                   <header className="kitab-paper-banner">
                     <div className="kitab-paper-banner-top">
                       <span className="pill-badge">
