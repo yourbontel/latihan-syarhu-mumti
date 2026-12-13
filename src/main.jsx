@@ -13,6 +13,8 @@ import {
   LoaderCircle,
   LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   PenLine,
   RotateCcw,
   Save,
@@ -58,6 +60,7 @@ import './styles.css';
 const AdminPanel = lazy(() => import('./AdminPanel'));
 const KitabLibrary = lazy(() => import('./KitabLibrary'));
 const REVIEW_WRONG_TOPIC = 'Soal Salah';
+const SIDEBAR_PREF_KEY = 'mumti_sidebar_open_v1';
 
 const shuffle = (items) => {
   const copy = [...items];
@@ -214,7 +217,27 @@ function App() {
   const queue = useRef(Promise.resolve());
   const failed = useRef(null);
   const pending = useRef(0);
-  const [sidebarOpen, setSidebarOpen] = useState(() => (typeof window === 'undefined' ? true : window.innerWidth > 860));
+  const [sidebarOpen, setSidebarOpen] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    if (window.innerWidth <= 860) return false;
+    try {
+      const saved = window.localStorage.getItem(SIDEBAR_PREF_KEY);
+      if (saved === 'false') return false;
+      if (saved === 'true') return true;
+    } catch {
+      // ignore storage errors
+    }
+    return true;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || window.innerWidth <= 860) return;
+    try {
+      window.localStorage.setItem(SIDEBAR_PREF_KEY, String(sidebarOpen));
+    } catch {
+      // ignore storage errors
+    }
+  }, [sidebarOpen]);
   const [confirmExit, setConfirmExit] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -764,10 +787,10 @@ function App() {
               type="button"
               className="desktop-sidebar-toggle"
               onClick={() => setSidebarOpen(true)}
-              aria-label="Tampilkan navigasi"
-              title="Tampilkan navigasi"
+              aria-label="Tampilkan menu"
+              title="Tampilkan menu"
             >
-              <Menu size={18} />
+              <PanelLeftOpen size={18} />
             </button>
           )}
 
@@ -1133,8 +1156,15 @@ function Sidebar({ open, activeNav, user, onClose, onHome, onKitab, onProgress, 
       <aside className={`sidebar ${open ? 'open' : ''}`} aria-hidden={!open} inert={!open}>
         <div className="sidebar-brand">
           <BrandLogo />
-          <button type="button" className="sidebar-close" onClick={onClose} aria-label="Tutup menu">
-            <X size={18} />
+          <button
+            type="button"
+            className="sidebar-close"
+            onClick={onClose}
+            aria-label="Sembunyikan menu"
+            title="Sembunyikan menu"
+          >
+            <PanelLeftClose size={18} className="sidebar-close-icon-desktop" aria-hidden="true" />
+            <X size={18} className="sidebar-close-icon-mobile" aria-hidden="true" />
           </button>
         </div>
 
