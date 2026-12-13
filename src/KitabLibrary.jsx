@@ -83,7 +83,7 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
   // Reader preferences
   const [fontSize, setFontSize] = useState(22);
   const [showHarakat, setShowHarakat] = useState(true);
-  const [showTocDrawer, setShowTocDrawer] = useState(false);
+  const [activePanel, setActivePanel] = useState('none'); // 'none' | 'toc' | 'study'
 
   const [bookmarks, setBookmarks] = useState(() => loadJsonStorage(bookmarksKey, []));
   const [notesByPage, setNotesByPage] = useState(() => loadJsonStorage(notesKey, {}));
@@ -161,7 +161,9 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
 
   const openChapterInReader = (chapter, targetPage = 'first') => {
     setSubView('reader');
-    setShowTocDrawer(false);
+    if (typeof window !== 'undefined' && window.innerWidth <= 960) {
+      setActivePanel('none');
+    }
     loadChapter(chapter, targetPage);
   };
 
@@ -722,8 +724,11 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
             <div className="kitab-rt-left">
               <button
                 type="button"
-                className="secondary-button small-button kitab-mobile-toc-btn"
-                onClick={() => setShowTocDrawer((v) => !v)}
+                className={`secondary-button small-button kitab-panel-toggle ${
+                  activePanel === 'toc' ? 'is-active' : ''
+                }`}
+                onClick={() => setActivePanel((p) => (p === 'toc' ? 'none' : 'toc'))}
+                aria-expanded={activePanel === 'toc'}
               >
                 <List size={15} /> Daftar Bab
               </button>
@@ -793,40 +798,74 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
                 {isBookmarked ? <BookmarkCheck size={14} /> : <Bookmark size={14} />}
                 {isBookmarked ? 'Ditandai' : 'Tandai'}
               </button>
+
+              <button
+                type="button"
+                className={`secondary-button small-button kitab-panel-toggle ${
+                  activePanel === 'study' ? 'is-active' : ''
+                }`}
+                onClick={() => setActivePanel((p) => (p === 'study' ? 'none' : 'study'))}
+                aria-expanded={activePanel === 'study'}
+              >
+                <NotebookPen size={15} /> Catatan
+                {currentPageNotes.length + parsedBookmarks.length > 0 && (
+                  <span className="kitab-toggle-count">
+                    {currentPageNotes.length + parsedBookmarks.length}
+                  </span>
+                )}
+              </button>
             </div>
           </div>
 
-          <div className="kitab-reader-grid">
-            {/* Left Sidebar: Chapter Jump List */}
-            <aside className={`kitab-reader-sidebar ${showTocDrawer ? 'is-open' : ''}`}>
-              <div className="kitab-rs-head">
-                <span className="eyebrow">DAFTAR BAB JILID 1</span>
-                <span className="muted">{chapters.length} bagian</span>
-              </div>
-              <div className="kitab-rs-list">
-                {chapters.map((ch) => {
-                  const active = ch.id === activeChapterId;
-                  return (
-                    <button
-                      key={ch.id}
-                      type="button"
-                      className={`kitab-rs-item ${active ? 'active' : ''}`}
-                      onClick={() => openChapterInReader(ch)}
-                    >
-                      <div className="kitab-rs-item-top">
-                        <strong>{formatChapterLabel(ch)}</strong>
-                        <span>
-                          hlm. {ch.pageStart}–{ch.pageEnd}
+          <div
+            className={`kitab-reader-grid ${activePanel === 'toc' ? 'has-toc' : ''} ${
+              activePanel === 'study' ? 'has-study' : ''
+            }`}
+          >
+            {/* Left Sidebar: Chapter Jump List (toggleable) */}
+            {activePanel === 'toc' && (
+              <aside className="kitab-reader-sidebar">
+                <div className="kitab-rs-head">
+                  <div>
+                    <span className="eyebrow">DAFTAR BAB JILID 1</span>
+                    <small className="muted" style={{ display: 'block', marginTop: 2 }}>
+                      {chapters.length} bagian
+                    </small>
+                  </div>
+                  <button
+                    type="button"
+                    className="kitab-panel-close"
+                    onClick={() => setActivePanel('none')}
+                    aria-label="Tutup daftar bab"
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+                <div className="kitab-rs-list">
+                  {chapters.map((ch) => {
+                    const active = ch.id === activeChapterId;
+                    return (
+                      <button
+                        key={ch.id}
+                        type="button"
+                        className={`kitab-rs-item ${active ? 'active' : ''}`}
+                        onClick={() => openChapterInReader(ch)}
+                      >
+                        <div className="kitab-rs-item-top">
+                          <strong>{formatChapterLabel(ch)}</strong>
+                          <span>
+                            hlm. {ch.pageStart}–{ch.pageEnd}
+                          </span>
+                        </div>
+                        <span className="kitab-rs-ar" dir="rtl" lang="ar">
+                          {ch.titleAr}
                         </span>
-                      </div>
-                      <span className="kitab-rs-ar" dir="rtl" lang="ar">
-                        {ch.titleAr}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </aside>
+                      </button>
+                    );
+                  })}
+                </div>
+              </aside>
+            )}
 
             {/* Center Reading Canvas */}
             <div className="kitab-reader-main">
@@ -964,9 +1003,21 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
               </div>
             </div>
 
-            {/* Right Study Panel: Bookmarks, Notes, Quiz Link, Audio (when available) */}
-            <aside className="kitab-reader-panel">
-              {parsedBookmarks.length > 0 && (
+            {/* Right Study Panel: Bookmarks, Notes, Quiz Link, Audio (toggleable) */}
+            {activePanel === 'study' && (
+              <aside className="kitab-reader-panel">
+                <div className="kitab-study-topbar">
+                  <span className="eyebrow">CATATAN & PENANDA</span>
+                  <button
+                    type="button"
+                    className="kitab-panel-close"
+                    onClick={() => setActivePanel('none')}
+                    aria-label="Tutup panel catatan"
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+                {parsedBookmarks.length > 0 && (
                 <div className="kitab-panel-card">
                   <div className="kitab-panel-head">
                     <BookmarkCheck size={16} aria-hidden="true" />
@@ -1067,7 +1118,8 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
                   <span className="pill-badge tone-success">Audio Siap Diputar</span>
                 </div>
               )}
-            </aside>
+              </aside>
+            )}
           </div>
         </div>
       )}

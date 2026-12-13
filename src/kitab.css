@@ -4,7 +4,7 @@
   display: flex;
   flex-direction: column;
   gap: 24px;
-  max-width: 1320px;
+  max-width: 1400px;
   margin: 0 auto;
   padding-bottom: 48px;
 }
@@ -555,8 +555,24 @@
   flex: 1 1 240px;
 }
 
-.kitab-mobile-toc-btn {
-  display: none;
+.kitab-panel-toggle.is-active {
+  background: var(--accent-primary-soft);
+  border-color: var(--accent-primary-border);
+  color: var(--accent-primary-hover);
+}
+
+.kitab-toggle-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent-primary);
+  color: var(--text-on-primary);
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .kitab-rt-crumb {
@@ -637,25 +653,65 @@
 
 .kitab-reader-grid {
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr) 300px;
-  gap: 18px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
   align-items: start;
 }
 
+.kitab-reader-grid.has-toc {
+  grid-template-columns: 248px minmax(0, 1fr);
+}
+
+.kitab-reader-grid.has-study {
+  grid-template-columns: minmax(0, 1fr) 300px;
+}
+
 .kitab-reader-sidebar {
+  position: sticky;
+  top: 78px;
   background: var(--bg-surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-lg);
   padding: 14px;
-  max-height: 760px;
+  max-height: calc(100vh - 104px);
   overflow-y: auto;
 }
 
 .kitab-rs-head {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
+  gap: 8px;
   margin-bottom: 10px;
+}
+
+.kitab-panel-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.kitab-panel-close:hover {
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+}
+
+.kitab-study-topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
 }
 
 .kitab-rs-list {
@@ -708,6 +764,9 @@
 
 /* Center Reading Paper */
 .kitab-reader-main {
+  width: 100%;
+  max-width: 920px;
+  margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -717,7 +776,7 @@
   background: var(--bg-surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-xl);
-  padding: 30px 32px;
+  padding: 32px 40px;
   box-shadow: var(--shadow-card);
   display: flex;
   flex-direction: column;
@@ -1038,15 +1097,21 @@
   .kitab-parts-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
 
-  .kitab-reader-grid {
-    grid-template-columns: 240px minmax(0, 1fr);
+@media (max-width: 960px) {
+  .kitab-reader-grid.has-toc,
+  .kitab-reader-grid.has-study {
+    grid-template-columns: 1fr;
   }
 
-  .kitab-reader-panel {
-    grid-column: 1 / -1;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .kitab-reader-sidebar {
+    position: static;
+    max-height: 360px;
+  }
+
+  .kitab-paper-card {
+    padding: 26px 26px;
   }
 }
 
@@ -1091,27 +1156,6 @@
   .kitab-reader-toolbar {
     position: static;
   }
-
-  .kitab-mobile-toc-btn {
-    display: inline-flex;
-  }
-
-  .kitab-reader-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .kitab-reader-sidebar {
-    display: none;
-  }
-
-  .kitab-reader-sidebar.is-open {
-    display: block;
-    max-height: 360px;
-  }
-
-  .kitab-reader-panel {
-    grid-template-columns: 1fr;
-  }
 }
 
 @media (max-width: 560px) {
@@ -1120,6 +1164,6 @@
   }
 
   .kitab-paper-card {
-    padding: 18px;
+    padding: 20px 18px;
   }
 }
