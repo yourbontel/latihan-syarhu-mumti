@@ -58,7 +58,7 @@
       "linkedQuizModule": null,
       "audioDriveFolderId": null,
       "pageCount": 4,
-      "status": "ocr_draft",
+      "status": "verified",
       "digitizedPages": 4
     },
     {
@@ -126,7 +126,7 @@
       "linkedQuizModule": null,
       "audioDriveFolderId": null,
       "pageCount": 45,
-      "status": "ocr_draft",
+      "status": "verified",
       "digitizedPages": 45
     },
     {
@@ -143,7 +143,7 @@
       "linkedQuizModule": null,
       "audioDriveFolderId": null,
       "pageCount": 38,
-      "status": "ocr_draft",
+      "status": "verified",
       "digitizedPages": 38
     },
     {
@@ -160,7 +160,7 @@
       "linkedQuizModule": null,
       "audioDriveFolderId": null,
       "pageCount": 40,
-      "status": "ocr_draft",
+      "status": "verified",
       "digitizedPages": 40
     },
     {
@@ -177,7 +177,7 @@
       "linkedQuizModule": null,
       "audioDriveFolderId": null,
       "pageCount": 46,
-      "status": "ocr_draft",
+      "status": "verified",
       "digitizedPages": 46
     },
     {
@@ -194,7 +194,7 @@
       "linkedQuizModule": null,
       "audioDriveFolderId": null,
       "pageCount": 65,
-      "status": "ocr_draft",
+      "status": "verified",
       "digitizedPages": 65
     },
     {
@@ -211,7 +211,7 @@
       "linkedQuizModule": null,
       "audioDriveFolderId": null,
       "pageCount": 40,
-      "status": "ocr_draft",
+      "status": "verified",
       "digitizedPages": 40
     },
     {
@@ -228,7 +228,7 @@
       "linkedQuizModule": null,
       "audioDriveFolderId": null,
       "pageCount": 41,
-      "status": "ocr_draft",
+      "status": "verified",
       "digitizedPages": 41
     },
     {
@@ -245,7 +245,7 @@
       "linkedQuizModule": null,
       "audioDriveFolderId": null,
       "pageCount": 50,
-      "status": "ocr_draft",
+      "status": "verified",
       "digitizedPages": 50
     },
     {
@@ -262,7 +262,7 @@
       "linkedQuizModule": null,
       "audioDriveFolderId": null,
       "pageCount": 57,
-      "status": "ocr_draft",
+      "status": "verified",
       "digitizedPages": 57
     },
     {
@@ -279,7 +279,7 @@
       "linkedQuizModule": null,
       "audioDriveFolderId": null,
       "pageCount": 24,
-      "status": "ocr_draft",
+      "status": "verified",
       "digitizedPages": 24
     }
   ]
