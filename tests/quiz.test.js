@@ -296,3 +296,28 @@ test('buildSessionFromResult reconstructs a completed session from DB for editin
   assert.equal(updatedResult.items[2].selected, 'إجابة جديدة');
   assert.equal(updatedResult.updatedAt, '2026-12-07T02:00:00.000Z');
 });
+
+test('halaman-27-30 bank has 22 valid questions across 3 topics with Drive audio IDs', async () => {
+  const { THAHARAH_27_30_SECTION_ID, thaharah27_30Questions } = await import('../src/dataHalaman27_30.js');
+  assert.equal(THAHARAH_27_30_SECTION_ID, 'halaman-27-30');
+  assert.equal(thaharah27_30Questions.length, 22);
+  const ids = new Set(thaharah27_30Questions.map((q) => q.id));
+  assert.equal(ids.size, 22);
+
+  const audioQs = thaharah27_30Questions.filter((q) => q.type === 'mcq_audio');
+  const essayQs = thaharah27_30Questions.filter((q) => q.type === 'essay');
+  const textQs = thaharah27_30Questions.filter((q) => q.type === 'mcq_text');
+  assert.equal(textQs.length, 12);
+  assert.equal(audioQs.length, 6);
+  assert.equal(essayQs.length, 4);
+
+  for (const q of [...textQs, ...audioQs]) {
+    assert.ok(Number.isInteger(q.answer) && q.answer >= 0 && q.answer < q.options.length, `Invalid answer for ${q.id}`);
+  }
+  for (const q of audioQs) {
+    assert.match(q.audioDriveId || '', /^[a-zA-Z0-9_-]{10,80}$/, `Invalid audioDriveId for ${q.id}`);
+  }
+  for (const q of essayQs) {
+    assert.ok(typeof q.modelAnswer === 'string' && q.modelAnswer.trim().length > 20, `Missing modelAnswer for ${q.id}`);
+  }
+});

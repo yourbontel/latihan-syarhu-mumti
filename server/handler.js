@@ -7,6 +7,14 @@ const scryptAsync = promisify(scrypt);
 export const emptyProgress = () => ({ version: 1, sessions: [], wrongIds: [], drafts: [] });
 export const DEFAULT_DRIVE_QUIZ_URL = 'https://drive.google.com/uc?export=download&id=1e8EHq1JCkHtjoqqU30gcqiGKLCgLxCMf';
 const DRIVE_ID_RE = /^[a-zA-Z0-9_-]{10,80}$/;
+const STATIC_AUDIO_ALLOWLIST = new Set([
+  '1F5QA2SmdwodLBAowMb9FTm3DzvRnUf8t',
+  '1N4Sgr2YQm8nwnJ2QirbgBw7OSIgi8QFP',
+  '1YFpJdP0I24ntl0ICNP1oV5HsAQ3Mt3pn',
+  '19Chu3sbZm_MSGxQVLGV078qLKgGYdofY',
+  '1n2y1amApAIlGVjY7ivoacvEoOdZ4qH-L',
+  '1RGxOt_Ni65ulAsu0F1KGJF9U1UXfvinX',
+]);
 const KITAB_PAGE_KEY_RE = /^j\d{1,3}-p\d{1,4}$/;
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const RANGE_HEADER_RE = /^bytes=\d*-\d*(?:,\s*\d*-\d*)*$/i;
@@ -136,13 +144,15 @@ async function handleDriveAudio(req, res, send, parsedUrl) {
   const id = parsedUrl.searchParams.get('id') || '';
   if (!DRIVE_ID_RE.test(id)) return send({ error: 'Parameter id audio tidak valid.' }, 400);
 
-  const quizUrl = getDriveQuizUrl();
-  let quiz = await loadDriveQuizPayload(quizUrl);
-  if (!quiz.audioIds.has(id) && Date.now() - quiz.fetchedAt > DRIVE_MISS_REFRESH_MS) {
-    quiz = await loadDriveQuizPayload(quizUrl, { force: true });
-  }
-  if (!quiz.audioIds.has(id)) {
-    return send({ error: 'ID audio tidak terdaftar pada modul kuis.' }, 403);
+  if (!STATIC_AUDIO_ALLOWLIST.has(id)) {
+    const quizUrl = getDriveQuizUrl();
+    let quiz = await loadDriveQuizPayload(quizUrl);
+    if (!quiz.audioIds.has(id) && Date.now() - quiz.fetchedAt > DRIVE_MISS_REFRESH_MS) {
+      quiz = await loadDriveQuizPayload(quizUrl, { force: true });
+    }
+    if (!quiz.audioIds.has(id)) {
+      return send({ error: 'ID audio tidak terdaftar pada modul kuis.' }, 403);
+    }
   }
 
   const headers = {};

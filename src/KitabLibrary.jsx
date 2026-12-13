@@ -1402,22 +1402,27 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
                 )}
               </div>
 
-              {activeChapterMeta?.linkedQuizModule && onOpenQuizSection && (
+              {activeChapterMeta?.linkedQuizModule && onOpenQuizSection && (() => {
+                const isH27_30 = activeChapterMeta.code === '01' && currentPage?.pageNumber >= 27 && currentPage?.pageNumber <= 30;
+                const targetQuizId = isH27_30 ? 'halaman-27-30' : activeChapterMeta.linkedQuizModule;
+                const quizBtnLabel = isH27_30 ? 'Mulai Kuis Hal. 27–30' : 'Mulai Kuis Bab Ini';
+                return (
                 <div className="kitab-panel-card is-quiz">
                   <span className="pill-badge tone-success">TERHUBUNG DENGAN MUMTI STUDY</span>
-                  <h4>Latihan Bab Ini Tersedia</h4>
+                  <h4>{isH27_30 ? 'Latihan Hal. 27–30 Tersedia' : 'Latihan Bab Ini Tersedia'}</h4>
                   <p>
                     Uji pemahamanmu pada materi <b>{activeChapterMeta.titleId}</b> langsung di Kuis Fokus Mumti Study.
                   </p>
                   <button
                     type="button"
                     className="primary-button small-button"
-                    onClick={() => onOpenQuizSection(activeChapterMeta.linkedQuizModule)}
+                    onClick={() => onOpenQuizSection(targetQuizId)}
                   >
-                    Mulai Kuis Bab Ini <ChevronRight size={15} />
+                    {quizBtnLabel} <ChevronRight size={15} />
                   </button>
                 </div>
-              )}
+                );
+              })()}
 
               {currentPage?.audioRef?.driveFileId && (
                 <div className="kitab-panel-card">

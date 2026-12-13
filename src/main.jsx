@@ -29,6 +29,7 @@ import {
 import {
   ALL_SECTION_ID,
   REVIEW_WRONG_SECTION_ID,
+  THAHARAH_27_30_SECTION_ID,
   THAHARAH_SECTION_ID,
   getAllLoadedQuestions,
   getQuestionCount,
@@ -81,6 +82,7 @@ const isArabicDominant = (text) => {
 
 const getSectionShortLabel = (id) => {
   if (id === REVIEW_WRONG_SECTION_ID) return 'Ulangi Salah';
+  if (id === THAHARAH_27_30_SECTION_ID) return 'Hal. 27–30';
   if (id === THAHARAH_SECTION_ID) return 'Hal. 25–26';
   if (id === ALL_SECTION_ID) return 'Hal. 5–24';
   return sections.find((s) => s.id === id)?.title || id;
@@ -158,8 +160,34 @@ const TOPIC_META_THAHARAH = {
   },
 };
 
+const TOPIC_META_THAHARAH_27_30 = {
+  Nahwu: {
+    num: '01',
+    arabic: 'نَحْوٌ',
+    summary: "Latihan i'rab, jazm, dan struktur kalimat pada Bab al-Miyah (hal. 27–30).",
+    cta: 'Mulai Nahwu',
+  },
+  Shorof: {
+    num: '02',
+    arabic: 'صَرْفٌ',
+    summary: 'Latihan wazan fa\'ul, isim manqus, masdar, dan musytaq hal. 27–30.',
+    cta: 'Mulai Shorof',
+  },
+  'Pelajaran & Pemahaman': {
+    num: '03',
+    arabic: 'عِلْمٌ',
+    summary: 'Uji pemahaman definisi najis, air thahur, tayammum, dan hal. 27–30.',
+    cta: 'Mulai Pemahaman',
+  },
+};
+
 const getTopicMeta = (sectionId, topicName, index, count) => {
-  const table = sectionId === THAHARAH_SECTION_ID ? TOPIC_META_THAHARAH : TOPIC_META_DEFAULT;
+  const table =
+    sectionId === THAHARAH_27_30_SECTION_ID
+      ? TOPIC_META_THAHARAH_27_30
+      : sectionId === THAHARAH_SECTION_ID
+      ? TOPIC_META_THAHARAH
+      : TOPIC_META_DEFAULT;
   return (
     table[topicName] || {
       num: String(index + 1).padStart(2, '0'),
@@ -1703,9 +1731,14 @@ function Home({
   const attempted = gradedSessions.reduce((a, s) => a + s.total, 0);
   const mainSection = sections.find((section) => section.id === ALL_SECTION_ID);
   const thaharahSection = sections.find((section) => section.id === THAHARAH_SECTION_ID);
+  const thaharah27_30Section = sections.find((section) => section.id === THAHARAH_27_30_SECTION_ID);
   const mainQuestions = getQuestionsForSection(ALL_SECTION_ID);
   const thaharahQuestions = getQuestionsForSection(THAHARAH_SECTION_ID);
-  const totalBankCount = getQuestionCount(ALL_SECTION_ID) + getQuestionCount(THAHARAH_SECTION_ID);
+  const thaharah27_30Questions = getQuestionsForSection(THAHARAH_27_30_SECTION_ID);
+  const totalBankCount =
+    getQuestionCount(ALL_SECTION_ID) +
+    getQuestionCount(THAHARAH_SECTION_ID) +
+    getQuestionCount(THAHARAH_27_30_SECTION_ID);
 
   return (
     <div className="home-page">
@@ -1879,8 +1912,76 @@ function Home({
             <p className="eyebrow">MULAI DARI SINI</p>
             <h2>Pilih ruang latihan</h2>
           </div>
-          <p className="muted">Tersedia modul Muqoddimah (hal. 5–24) dan Kitab ath-Thaharah (hal. 25–26).</p>
+          <p className="muted">
+            Tersedia modul Muqoddimah (hal. 5–24) serta Kitab ath-Thaharah (hal. 25–26 &amp; hal. 27–30).
+          </p>
         </div>
+
+        {thaharah27_30Section && (
+          <div className="module-card module-card-highlight">
+            <div className="module-card-header">
+              <div className="featured-room-copy">
+                <div className="featured-room-meta">
+                  <span className="pill-badge">{thaharah27_30Section.eyebrow}</span>
+                  <span className="pill-badge tone-warning">PG Teks · Audio · Essay</span>
+                  <span className="muted">
+                    {getQuestionCount(thaharah27_30Section.id)} soal · {thaharah27_30Section.topics.length} topik
+                  </span>
+                </div>
+                <h3>{thaharah27_30Section.title}</h3>
+                <p>{thaharah27_30Section.description}</p>
+              </div>
+              <button
+                type="button"
+                className="primary-button featured-room-action"
+                onClick={() => onSelect(thaharah27_30Section.id)}
+              >
+                Buka daftar topik <ArrowRight size={16} />
+              </button>
+            </div>
+
+            <div className="topic-shortcuts-grid">
+              {(thaharah27_30Section.topics || []).map((topicName, index) => {
+                const topicItems = thaharah27_30Questions.filter((q) => q.topic === topicName);
+                const count = topicItems.length;
+                const meta = getTopicMeta(THAHARAH_27_30_SECTION_ID, topicName, index, count);
+                const hasDraft = progress.drafts?.some(
+                  (d) => d.sectionId === THAHARAH_27_30_SECTION_ID && d.topic === topicName
+                );
+                const isStarting = startingTopicKey === `${THAHARAH_27_30_SECTION_ID}:${topicName}`;
+                return (
+                  <button
+                    key={`${THAHARAH_27_30_SECTION_ID}-${topicName}`}
+                    type="button"
+                    className="topic-shortcut-card"
+                    disabled={isStarting}
+                    onClick={() => onStartTopic(topicName, THAHARAH_27_30_SECTION_ID)}
+                  >
+                    <div className="topic-shortcut-top">
+                      <span className="pill-badge topic-badge">
+                        <span className="topic-badge-num">{meta.num}</span>
+                        {meta.arabic && (
+                          <>
+                            <span className="topic-badge-sep" aria-hidden="true">·</span>
+                            <span className="topic-badge-ar" lang="ar" dir="rtl">{meta.arabic}</span>
+                          </>
+                        )}
+                      </span>
+                      <span className="muted">{count ? `${count} soal` : 'Hal. 27–30'}</span>
+                    </div>
+                    <div className="topic-shortcut-body">
+                      <h4>{topicName}</h4>
+                      <p>{meta.summary}</p>
+                    </div>
+                    <span className="topic-shortcut-cta">
+                      {hasDraft ? `Lanjutkan ${topicName}` : meta.cta} <ArrowRight size={15} />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {thaharahSection && (
           <div className="module-card module-card-highlight">
@@ -2101,7 +2202,7 @@ function Topics({ sectionId, progress, remoteStatus, onRetryLoad, onBack, onStar
         <p>
           <b>Tips belajar</b>
           <br />
-          {section.id === THAHARAH_SECTION_ID
+          {section.id === THAHARAH_SECTION_ID || section.id === THAHARAH_27_30_SECTION_ID
             ? "Modul ini memuat soal PG teks bahasa Arab, PG audio (A–D dengan transkrip muraja'ah setelah kirim), dan essay dengan kunci rujukan untuk evaluasi mandiri."
             : 'Kerjakan dengan tenang. Setelah menjawab, baca penjelasan agar setiap soal menjadi bekal baru.'}
         </p>
