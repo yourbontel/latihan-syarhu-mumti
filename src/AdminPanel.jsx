@@ -16,7 +16,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { getAllLoadedQuestions, loadRemoteSection, THAHARAH_SECTION_ID } from './data';
+import { getAllLoadedQuestions, loadRemoteSection, sections as allSections, THAHARAH_SECTION_ID } from './data';
 import {
   getAudioAnswerUrl,
   isAnswered,
@@ -29,6 +29,35 @@ import { emptyProgress, loadAdminParticipantDetail, loadAdminParticipants, saveA
 
 const pct = (n, total) => (total ? Math.round((n / total) * 100) : 0);
 const asText = (value, fallback = '') => (typeof value === 'string' ? value : fallback);
+
+function formatSectionLabel(sectionId, rows = []) {
+  const resolveId = (raw) => {
+    const id = asText(raw).trim().toLowerCase();
+    if (!id || id === 'modul') return '';
+    if (id === 'ulangi-salah') return 'Ulangi Soal Salah';
+    if (id === 'halaman-5-24' || id === 'nahwu' || id === 'shorof' || id === 'pemahaman') {
+      return 'Hal. 5–24';
+    }
+    const pageMatch = id.match(/^halaman-(\d+)-(\d+)$/);
+    if (pageMatch) return `Hal. ${pageMatch[1]}–${pageMatch[2]}`;
+    const found = allSections.find((item) => item.id.toLowerCase() === id);
+    if (found?.title) return found.title;
+    return '';
+  };
+
+  const direct = resolveId(sectionId);
+  if (direct) return direct;
+
+  for (const row of rows) {
+    const fromQuestionSection = resolveId(row?.question?.section);
+    if (fromQuestionSection) return fromQuestionSection;
+    const rowId = asText(row?.id).trim().toLowerCase();
+    const idPageMatch = rowId.match(/^h(\d+)-(\d+)-/);
+    if (idPageMatch) return `Hal. ${idPageMatch[1]}–${idPageMatch[2]}`;
+    if (/^(nahwu|shorof|pemahaman)-\d+$/.test(rowId)) return 'Hal. 5–24';
+  }
+  return '';
+}
 
 const isArabicDominant = (text) => {
   if (typeof text !== 'string') return false;
@@ -118,6 +147,7 @@ function buildAttempts(progress, questionMap) {
         key: `draft-${sectionId}-${topic}-${draftIdx}`,
         kind: 'draft',
         sectionId,
+        sectionLabel: formatSectionLabel(sectionId, rows),
         topic,
         date: null,
         answeredCount,
@@ -192,11 +222,13 @@ function buildAttempts(progress, questionMap) {
         typeof session.essayCompleted === 'number'
           ? session.essayCompleted
           : rows.filter((r) => r.status === 'essay' || r.status === 'audio_response').length;
+      const sectionId = asText(session.section, 'modul');
       return {
         key: `session-${asText(String(session.id ?? sIdx))}`,
         kind: 'session',
         sessionId: session.id,
-        sectionId: asText(session.section, 'modul'),
+        sectionId,
+        sectionLabel: formatSectionLabel(sectionId, rows),
         topic: asText(session.topic, 'Latihan'),
         date: asText(session.date) || null,
         updatedAt: asText(session.updatedAt) || null,
@@ -521,6 +553,9 @@ export default function AdminPanel({ onBack }) {
                         </span>
                       </div>
                       <b>{attempt.topic}</b>
+                      {attempt.sectionLabel && (
+                        <span className="admin-attempt-section">{attempt.sectionLabel}</span>
+                      )}
                       <small>
                         {attempt.kind === 'draft'
                           ? `${attempt.correct} benar dari ${attempt.answeredCount} dijawab`
@@ -544,7 +579,10 @@ export default function AdminPanel({ onBack }) {
               <section className="admin-questions-panel">
                 <div className="admin-questions-header">
                   <div>
-                    <p className="eyebrow">{activeAttempt.kind === 'draft' ? 'PROGRES BERLANGSUNG' : 'SESI SELESAI'}</p>
+                    <p className="eyebrow">
+                      {activeAttempt.kind === 'draft' ? 'PROGRES BERLANGSUNG' : 'SESI SELESAI'}
+                      {activeAttempt.sectionLabel ? ` · ${activeAttempt.sectionLabel.toUpperCase()}` : ''}
+                    </p>
                     <h2>{activeAttempt.topic}</h2>
                     <p className="muted">
                       {activeAttempt.mcqTotal > 0
