@@ -30,6 +30,17 @@ export const updateProgress = async (action, value) => (await request('progress'
 export const loadAdminParticipants = async () => (await request('admin?summary=1')).participants;
 export const loadAdminParticipantDetail = async (userId) =>
   (await request(`admin?userId=${encodeURIComponent(userId)}`)).participant;
+export const saveAdminOpenReview = async ({ userId, sessionId, questionId, status, note = '' }) =>
+  (
+    await request('admin', {
+      action: 'grade_open_response',
+      userId,
+      sessionId,
+      questionId,
+      status,
+      note,
+    })
+  ).participant;
 
 export async function uploadAudioAnswer(blob, questionId, durationMs = 0) {
   const mime = (blob?.type || 'audio/webm').split(';')[0].trim().toLowerCase() || 'audio/webm';

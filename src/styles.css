@@ -3732,6 +3732,127 @@ td small {
   }
 }
 
+/* Admin open-response grading & student feedback */
+.admin-grade-panel {
+  margin-top: 10px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.admin-grade-head,
+.student-grade-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-grade-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-grade-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.admin-grade-btn.is-correct.is-selected {
+  background: var(--success-bg, rgba(22, 163, 74, 0.14));
+  border-color: var(--success-border, rgba(22, 163, 74, 0.55));
+  color: var(--success-text, #15803d);
+}
+
+.admin-grade-btn.is-revision.is-selected {
+  background: var(--danger-bg, rgba(220, 38, 38, 0.12));
+  border-color: var(--danger-border, rgba(220, 38, 38, 0.5));
+  color: var(--danger-text, #b91c1c);
+}
+
+.admin-grade-note {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.admin-grade-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.admin-grade-ok {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--success-text, #15803d);
+}
+
+.admin-grade-err {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--danger-text, #b91c1c);
+}
+
+.essay-review-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.student-grade-feedback {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.student-grade-feedback.is-correct {
+  border-color: var(--success-border, rgba(22, 163, 74, 0.45));
+  background: var(--success-bg, rgba(22, 163, 74, 0.08));
+}
+
+.student-grade-feedback.is-needs_revision {
+  border-color: var(--danger-border, rgba(220, 38, 38, 0.45));
+  background: var(--danger-bg, rgba(220, 38, 38, 0.08));
+}
+
+.student-grade-feedback p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

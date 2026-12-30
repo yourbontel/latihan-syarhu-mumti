@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import handler, {
+  applyAdminReview,
   emptyProgress,
   mutateProgress,
   normalizePgConnectionString,
@@ -355,4 +356,59 @@ test('POST endpoints enforce CSRF Sec-Fetch-Site/Referer, JSON Content-Type, sin
     resetAuthRateLimits();
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+test('applyAdminReview saves, updates, resets openReviews and survives student session edits', () => {
+  const base = mutateProgress(emptyProgress(), 'session', {
+    id: 'sess-audio-1',
+    date: '2026-12-30T10:00:00.000Z',
+    section: 'halaman-31-35',
+    topic: 'Nahwu',
+    correct: 6,
+    total: 6,
+    mcqTotal: 6,
+    essayTotal: 1,
+    essayCompleted: 1,
+    totalQuestions: 7,
+    wrongIds: [],
+    items: [
+      { id: 'h31-35-nahwu-07', type: 'audio_response', selected: 'audio:11111111-1111-4111-8111-111111111111', correct: null },
+    ],
+  });
+
+  const graded = applyAdminReview(base, {
+    sessionId: 'sess-audio-1',
+    questionId: 'h31-35-nahwu-07',
+    status: 'needs_revision',
+    note: 'Perbaiki harakat akhir pada نائب الفاعل.',
+    gradedBy: 'Superadmin',
+  });
+  assert.equal(graded.sessions[0].openReviews['h31-35-nahwu-07'].status, 'needs_revision');
+  assert.equal(graded.sessions[0].openReviews['h31-35-nahwu-07'].note, 'Perbaiki harakat akhir pada نائب الفاعل.');
+
+  const afterStudentEdit = mutateProgress(graded, 'session', {
+    id: 'sess-audio-1',
+    updatedAt: '2026-12-30T11:00:00.000Z',
+    section: 'halaman-31-35',
+    topic: 'Nahwu',
+    correct: 6,
+    total: 6,
+    mcqTotal: 6,
+    essayTotal: 1,
+    essayCompleted: 1,
+    totalQuestions: 7,
+    wrongIds: [],
+    items: [
+      { id: 'h31-35-nahwu-07', type: 'audio_response', selected: 'audio:22222222-2222-4222-8222-222222222222', correct: null },
+    ],
+  });
+  assert.equal(afterStudentEdit.sessions[0].openReviews['h31-35-nahwu-07'].status, 'needs_revision');
+
+  const cleared = applyAdminReview(afterStudentEdit, {
+    sessionId: 'sess-audio-1',
+    questionId: 'h31-35-nahwu-07',
+    status: 'pending',
+    note: '',
+  });
+  assert.equal(cleared.sessions[0].openReviews, undefined);
 });

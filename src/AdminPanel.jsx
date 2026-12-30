@@ -25,7 +25,7 @@ import {
   isEssayQuestion,
   isOpenResponseQuestion,
 } from './quiz';
-import { emptyProgress, loadAdminParticipantDetail, loadAdminParticipants } from './storage';
+import { emptyProgress, loadAdminParticipantDetail, loadAdminParticipants, saveAdminOpenReview } from './storage';
 
 const pct = (n, total) => (total ? Math.round((n / total) * 100) : 0);
 const asText = (value, fallback = '') => (typeof value === 'string' ? value : fallback);
@@ -144,6 +144,13 @@ function buildAttempts(progress, questionMap) {
               const audioResp = item.type === 'audio_response' || isAudioResponseQuestion(q);
               const essay = item.type === 'essay' || isEssayQuestion(q);
               if (audioResp || essay) {
+                const review =
+                  session.openReviews &&
+                  typeof session.openReviews === 'object' &&
+                  session.openReviews[itemId] &&
+                  typeof session.openReviews[itemId] === 'object'
+                    ? session.openReviews[itemId]
+                    : null;
                 return {
                   id: itemId,
                   number: index + 1,
@@ -151,6 +158,7 @@ function buildAttempts(progress, questionMap) {
                   selected: asText(item.selected),
                   correct: false,
                   status: audioResp ? 'audio_response' : 'essay',
+                  review,
                 };
               }
               const selected = isAnswered(item.selected, q) ? item.selected : null;
@@ -187,6 +195,7 @@ function buildAttempts(progress, questionMap) {
       return {
         key: `session-${asText(String(session.id ?? sIdx))}`,
         kind: 'session',
+        sessionId: session.id,
         sectionId: asText(session.section, 'modul'),
         topic: asText(session.topic, 'Latihan'),
         date: asText(session.date) || null,
@@ -202,6 +211,113 @@ function buildAttempts(progress, questionMap) {
     });
 
   return [...drafts, ...sessions];
+}
+
+function AdminGradeForm({ userId, sessionId, questionId, review, onSaved }) {
+  const [status, setStatus] = useState(review?.status || '');
+  const [note, setNote] = useState(review?.note || '');
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    setStatus(review?.status || '');
+    setNote(review?.note || '');
+    setFeedback('');
+    setError('');
+  }, [userId, sessionId, questionId, review?.status, review?.note, review?.gradedAt]);
+
+  const handleSave = async (nextStatus = status, nextNote = note) => {
+    setSaving(true);
+    setError('');
+    setFeedback('');
+    try {
+      const updated = await saveAdminOpenReview({
+        userId,
+        sessionId,
+        questionId,
+        status: nextStatus || 'pending',
+        note: nextNote,
+      });
+      if (updated) onSaved(updated);
+      setFeedback(nextStatus ? 'Penilaian tersimpan.' : 'Penilaian direset.');
+    } catch (err) {
+      setError(err?.message || 'Gagal menyimpan penilaian.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const noteRtl = isArabicDominant(note);
+
+  return (
+    <div className="admin-grade-panel">
+      <div className="admin-grade-head">
+        <span className="murajaah-label">Penilaian Ustadz / Superadmin</span>
+        {review?.status === 'correct' && (
+          <span className="pill-badge tone-success">
+            <Check size={12} aria-hidden="true" /> Dinilai: Benar
+          </span>
+        )}
+        {review?.status === 'needs_revision' && (
+          <span className="pill-badge tone-danger">
+            <X size={12} aria-hidden="true" /> Perlu Perbaikan
+          </span>
+        )}
+        {!review?.status && <span className="pill-badge tone-neutral">Belum dinilai</span>}
+      </div>
+      <div className="admin-grade-buttons">
+        <button
+          type="button"
+          className={`admin-grade-btn is-correct ${status === 'correct' ? 'is-selected' : ''}`}
+          disabled={saving}
+          onClick={() => setStatus('correct')}
+        >
+          <Check size={14} aria-hidden="true" /> Benar
+        </button>
+        <button
+          type="button"
+          className={`admin-grade-btn is-revision ${status === 'needs_revision' ? 'is-selected' : ''}`}
+          disabled={saving}
+          onClick={() => setStatus('needs_revision')}
+        >
+          <X size={14} aria-hidden="true" /> Perlu Perbaikan
+        </button>
+        {review?.status && (
+          <button
+            type="button"
+            className="secondary-button small-button"
+            disabled={saving}
+            onClick={() => handleSave('pending', '')}
+          >
+            Reset
+          </button>
+        )}
+      </div>
+      <textarea
+        className={`admin-grade-note ${noteRtl ? 'arabic-copy' : ''}`}
+        dir={note ? (noteRtl ? 'rtl' : 'ltr') : 'auto'}
+        rows={2}
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        placeholder="Catatan koreksi untuk peserta (opsional, bisa bahasa Indonesia atau Arab)..."
+        disabled={saving}
+      />
+      <div className="admin-grade-footer">
+        <button
+          type="button"
+          className="primary-button small-button"
+          disabled={saving || !status}
+          onClick={() => handleSave(status, note)}
+        >
+          {saving ? <LoaderCircle className="saving-spinner" size={14} aria-hidden="true" /> : <Check size={14} aria-hidden="true" />}
+          {saving ? 'Menyimpan…' : 'Simpan penilaian'}
+        </button>
+        {feedback && <span className="admin-grade-ok">{feedback}</span>}
+        {error && <span className="admin-grade-err">{error}</span>}
+      </div>
+    </div>
+  );
 }
 
 export default function AdminPanel({ onBack }) {
@@ -597,6 +713,17 @@ export default function AdminPanel({ onBack }) {
                                   </p>
                                 </div>
                               )}
+                              {activeAttempt.kind === 'session' && activeAttempt.sessionId != null && (
+                                <AdminGradeForm
+                                  userId={selectedLearner.id}
+                                  sessionId={activeAttempt.sessionId}
+                                  questionId={row.id}
+                                  review={row.review}
+                                  onSaved={(updated) =>
+                                    setDetailMap((prev) => ({ ...prev, [selectedLearner.id]: updated }))
+                                  }
+                                />
+                              )}
                             </div>
                           ) : essayQuestion ? (
                             <div className="admin-essay-review">
@@ -616,6 +743,17 @@ export default function AdminPanel({ onBack }) {
                                     {asText(q.modelAnswer)}
                                   </p>
                                 </div>
+                              )}
+                              {activeAttempt.kind === 'session' && activeAttempt.sessionId != null && (
+                                <AdminGradeForm
+                                  userId={selectedLearner.id}
+                                  sessionId={activeAttempt.sessionId}
+                                  questionId={row.id}
+                                  review={row.review}
+                                  onSaved={(updated) =>
+                                    setDetailMap((prev) => ({ ...prev, [selectedLearner.id]: updated }))
+                                  }
+                                />
                               )}
                             </div>
                           ) : (

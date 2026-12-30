@@ -703,7 +703,12 @@ export function mutateProgress(current, action, value) {
           ...(existing.date !== undefined || cleanSession.date !== undefined
             ? { date: existing.date || cleanSession.date }
             : {}),
+          ...(existing.openReviews && typeof existing.openReviews === 'object'
+            ? { openReviews: existing.openReviews }
+            : {}),
         }
+      : existing && existing.openReviews && typeof existing.openReviews === 'object'
+      ? { ...cleanSession, openReviews: existing.openReviews }
       : cleanSession;
     const resolvedIds = new Set(
       (savedSession.items || [])
@@ -720,6 +725,65 @@ export function mutateProgress(current, action, value) {
     };
   }
   fail('Operasi progres tidak valid.');
+}
+
+export function applyAdminReview(current, input) {
+  const progress = current && typeof current === 'object' ? current : emptyProgress();
+  const sessions = Array.isArray(progress.sessions) ? progress.sessions : [];
+  const sessionId = input?.sessionId;
+  const questionId = typeof input?.questionId === 'string' ? input.questionId.trim() : '';
+  const rawStatus = input?.status == null ? '' : String(input.status).trim().toLowerCase();
+  const rawNote = input?.note == null ? '' : String(input.note).trim();
+  const gradedBy = typeof input?.gradedBy === 'string' && input.gradedBy.trim()
+    ? input.gradedBy.trim().slice(0, 120)
+    : 'Superadmin';
+
+  if (sessionId === undefined || sessionId === null || String(sessionId).trim() === '') {
+    fail('ID sesi latihan tidak valid.', 400);
+  }
+  if (!questionId || questionId.length > 120) {
+    fail('ID soal tidak valid.', 400);
+  }
+  if (rawNote.length > 2000) {
+    fail('Catatan koreksi terlalu panjang (maksimal 2000 karakter).', 400);
+  }
+  const allowedStatuses = new Set(['correct', 'needs_revision', 'pending', '']);
+  if (!allowedStatuses.has(rawStatus)) {
+    fail('Status penilaian harus Benar, Perlu Perbaikan, atau reset.', 400);
+  }
+
+  const idx = sessions.findIndex((s) => s && String(s.id) === String(sessionId));
+  if (idx === -1) {
+    fail('Sesi latihan peserta tidak ditemukan.', 404);
+  }
+
+  const target = sessions[idx];
+  const prevReviews =
+    target.openReviews && typeof target.openReviews === 'object' && !Array.isArray(target.openReviews)
+      ? { ...target.openReviews }
+      : {};
+
+  if (rawStatus === '' || rawStatus === 'pending') {
+    delete prevReviews[questionId];
+  } else {
+    prevReviews[questionId] = {
+      status: rawStatus,
+      note: rawNote,
+      gradedAt: new Date().toISOString(),
+      gradedBy,
+    };
+  }
+
+  const updatedSession = { ...target };
+  if (Object.keys(prevReviews).length > 0) {
+    updatedSession.openReviews = prevReviews;
+  } else {
+    delete updatedSession.openReviews;
+  }
+
+  const nextSessions = sessions.slice();
+  nextSessions[idx] = updatedSession;
+  return { ...progress, sessions: nextSessions };
 }
 
 function summarizeParticipantProgress(rawProgress) {
@@ -932,6 +996,65 @@ export default async function handler(req, res) {
           summary: summarizeParticipantProgress(r.progress),
         })),
       });
+    }
+    if (route === '/api/admin' && req.method === 'POST') {
+      if (!user) fail('Silakan masuk kembali untuk mengakses halaman ini.', 401);
+      if (user.role !== 'admin') fail('Akses ditolak. Hanya superadmin yang dapat menyimpan penilaian.', 403);
+      const input = await readBody(req);
+      if (input.action !== 'grade_open_response') fail('Operasi admin tidak valid.', 400);
+      const targetUserId = typeof input.userId === 'string' ? input.userId.trim() : '';
+      if (!UUID_RE.test(targetUserId)) fail('ID peserta tidak valid.', 400);
+
+      const client = await db.connect();
+      try {
+        await client.query('BEGIN');
+        const userRow = (
+          await client.query(
+            `SELECT u.id, u.name, u.email, u.role
+             FROM mumti_users u
+             WHERE u.role != 'admin' AND u.id = $1`,
+            [targetUserId]
+          )
+        ).rows[0];
+        if (!userRow) fail('Data peserta tidak ditemukan.', 404);
+        await client.query(
+          'INSERT INTO mumti_progress (user_id, data) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+          [targetUserId, JSON.stringify(emptyProgress())]
+        );
+        const progRow = (
+          await client.query('SELECT data FROM mumti_progress WHERE user_id = $1 FOR UPDATE', [targetUserId])
+        ).rows[0];
+        const nextProgress = applyAdminReview(progRow?.data || emptyProgress(), {
+          sessionId: input.sessionId,
+          questionId: input.questionId,
+          status: input.status,
+          note: input.note,
+          gradedBy: user.name || 'Superadmin',
+        });
+        const updatedRow = (
+          await client.query(
+            'UPDATE mumti_progress SET data = $2, updated_at = NOW() WHERE user_id = $1 RETURNING updated_at',
+            [targetUserId, JSON.stringify(nextProgress)]
+          )
+        ).rows[0];
+        await client.query('COMMIT');
+        return send({
+          participant: {
+            id: userRow.id,
+            name: userRow.name,
+            email: userRow.email,
+            role: userRow.role,
+            updatedAt: updatedRow?.updated_at || new Date().toISOString(),
+            progress: nextProgress,
+            summary: summarizeParticipantProgress(nextProgress),
+          },
+        });
+      } catch (e) {
+        await client.query('ROLLBACK');
+        throw e;
+      } finally {
+        client.release();
+      }
     }
     if (route === '/api/kitab-annotations') {
       if (!user) fail('Silakan masuk kembali untuk mengakses coretan kitab.', 401);

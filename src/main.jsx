@@ -2996,12 +2996,35 @@ function Result({
                     const modelRtl = isArabicDominant(question.modelAnswer);
                     const isAudioResp = isAudioResponseQuestion(question);
                     const audioUrl = isAudioResp && isAudioAnswerRef(answer) ? getAudioAnswerUrl(answer) : '';
+                    const adminReview =
+                      result.openReviews &&
+                      typeof result.openReviews === 'object' &&
+                      result.openReviews[question.id] &&
+                      typeof result.openReviews[question.id] === 'object'
+                        ? result.openReviews[question.id]
+                        : null;
+                    const noteRtl = adminReview?.note ? isArabicDominant(adminReview.note) : false;
                     return (
                       <article key={question.id} className="essay-review-item">
                         <div className="essay-review-meta">
-                          <span className="pill-badge tone-warning">
-                            {isAudioResp ? `Jawab Audio · ${question.title}` : `Essay ${index + 1} · ${question.title}`}
-                          </span>
+                          <div className="essay-review-badges">
+                            <span className="pill-badge tone-warning">
+                              {isAudioResp ? `Jawab Audio · ${question.title}` : `Essay ${index + 1} · ${question.title}`}
+                            </span>
+                            {adminReview?.status === 'correct' && (
+                              <span className="pill-badge tone-success">
+                                <Check size={12} aria-hidden="true" /> Dinilai: Benar
+                              </span>
+                            )}
+                            {adminReview?.status === 'needs_revision' && (
+                              <span className="pill-badge tone-danger">
+                                <X size={12} aria-hidden="true" /> Perlu Perbaikan
+                              </span>
+                            )}
+                            {!adminReview?.status && (
+                              <span className="pill-badge tone-neutral">Menunggu koreksi ustadz</span>
+                            )}
+                          </div>
                           {canEdit && (
                             <button
                               type="button"
@@ -3048,6 +3071,26 @@ function Result({
                             </p>
                           </div>
                         </div>
+                        {adminReview?.status && (
+                          <div className={`student-grade-feedback is-${adminReview.status}`}>
+                            <div className="student-grade-head">
+                              <span className="murajaah-label">
+                                Koreksi {adminReview.gradedBy || 'Ustadz'} ·{' '}
+                                {adminReview.status === 'correct' ? 'Benar' : 'Perlu Perbaikan'}
+                              </span>
+                              {adminReview.gradedAt && (
+                                <span className="muted">{formatDateShort(adminReview.gradedAt)}</span>
+                              )}
+                            </div>
+                            {adminReview.note ? (
+                              <p className={noteRtl ? 'arabic-copy' : ''} dir={noteRtl ? 'rtl' : 'ltr'}>
+                                {adminReview.note}
+                              </p>
+                            ) : (
+                              <p className="muted">Tidak ada catatan tambahan.</p>
+                            )}
+                          </div>
+                        )}
                       </article>
                     );
                   })}
