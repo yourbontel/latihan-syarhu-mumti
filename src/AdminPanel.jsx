@@ -715,12 +715,12 @@ export default function AdminPanel({ onBack }) {
                               )}
                               {activeAttempt.kind === 'session' && activeAttempt.sessionId != null && (
                                 <AdminGradeForm
-                                  userId={selectedLearner.id}
+                                  userId={selectedParticipant.id}
                                   sessionId={activeAttempt.sessionId}
                                   questionId={row.id}
                                   review={row.review}
                                   onSaved={(updated) =>
-                                    setDetailMap((prev) => ({ ...prev, [selectedLearner.id]: updated }))
+                                    setDetailMap((prev) => ({ ...prev, [selectedParticipant.id]: updated }))
                                   }
                                 />
                               )}
@@ -746,12 +746,12 @@ export default function AdminPanel({ onBack }) {
                               )}
                               {activeAttempt.kind === 'session' && activeAttempt.sessionId != null && (
                                 <AdminGradeForm
-                                  userId={selectedLearner.id}
+                                  userId={selectedParticipant.id}
                                   sessionId={activeAttempt.sessionId}
                                   questionId={row.id}
                                   review={row.review}
                                   onSaved={(updated) =>
-                                    setDetailMap((prev) => ({ ...prev, [selectedLearner.id]: updated }))
+                                    setDetailMap((prev) => ({ ...prev, [selectedParticipant.id]: updated }))
                                   }
                                 />
                               )}
