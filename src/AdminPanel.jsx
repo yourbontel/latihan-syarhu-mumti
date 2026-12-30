@@ -7,6 +7,7 @@ import {
   CircleHelp,
   Eye,
   LoaderCircle,
+  Mic,
   RotateCcw,
   Search,
   ShieldCheck,
@@ -16,10 +17,19 @@ import {
   X,
 } from 'lucide-react';
 import { getAllLoadedQuestions, loadRemoteSection, THAHARAH_SECTION_ID } from './data';
-import { isAnswered, isEssayQuestion } from './quiz';
-import { loadAdminParticipants } from './storage';
+import {
+  getAudioAnswerUrl,
+  isAnswered,
+  isAudioAnswerRef,
+  isAudioResponseQuestion,
+  isEssayQuestion,
+  isOpenResponseQuestion,
+} from './quiz';
+import { emptyProgress, loadAdminParticipantDetail, loadAdminParticipants } from './storage';
 
 const pct = (n, total) => (total ? Math.round((n / total) * 100) : 0);
+const asText = (value, fallback = '') => (typeof value === 'string' ? value : fallback);
+
 const isArabicDominant = (text) => {
   if (typeof text !== 'string') return false;
   const arabicChars = (text.match(/[\u0600-\u06FF]/g) || []).length;
@@ -27,97 +37,169 @@ const isArabicDominant = (text) => {
   return arabicChars > 0 && arabicChars >= latinChars;
 };
 
+function sanitizeFallbackQuestion(rawQ) {
+  if (!rawQ || typeof rawQ !== 'object' || Array.isArray(rawQ)) return null;
+  const id = asText(rawQ.id).trim();
+  if (!id) return null;
+  const prompt = asText(rawQ.prompt);
+  if (!prompt && !Array.isArray(rawQ.options)) return null;
+  return {
+    id,
+    type:
+      rawQ.type === 'essay' || rawQ.type === 'mcq_audio' || rawQ.type === 'audio_response'
+        ? rawQ.type
+        : 'mcq_text',
+    title: asText(rawQ.title, id),
+    prompt: prompt || '(Teks soal tidak tersedia)',
+    arabic: asText(rawQ.arabic),
+    options: Array.isArray(rawQ.options) ? rawQ.options.map((o) => asText(o)) : [],
+    optionTranscripts: Array.isArray(rawQ.optionTranscripts) ? rawQ.optionTranscripts.map((o) => asText(o)) : [],
+    answer: Number.isInteger(rawQ.answer) ? rawQ.answer : null,
+    modelAnswer: asText(rawQ.modelAnswer),
+    unverifiedFallback: true,
+  };
+}
+
+function summarizeFromLearner(learner) {
+  if (learner?.summary && typeof learner.summary === 'object') {
+    return learner.summary;
+  }
+  const sessions = Array.isArray(learner?.progress?.sessions) ? learner.progress.sessions : [];
+  const drafts = Array.isArray(learner?.progress?.drafts) ? learner.progress.drafts : [];
+  const gradedSessions = sessions.filter((s) => s && s.mcqTotal !== 0);
+  const totalQuestions = sessions.reduce((s, item) => s + (Number(item?.totalQuestions ?? item?.total) || 0), 0);
+  const gradedTotal = gradedSessions.reduce((s, item) => s + (Number(item?.total) || 0), 0);
+  const totalCorrect = gradedSessions.reduce((s, item) => s + (Number(item?.correct) || 0), 0);
+  const draftAnswered = drafts.reduce(
+    (s, d) => s + (Array.isArray(d?.answers) ? d.answers.filter((ans, idx) => isAnswered(ans, d?.questions?.[idx])).length : 0),
+    0
+  );
+  return {
+    sessionsCount: sessions.length,
+    draftsCount: drafts.length,
+    totalQuestions,
+    gradedTotal,
+    totalCorrect,
+    draftAnswered,
+    lastTopic: asText(sessions[0]?.topic) || null,
+  };
+}
+
 function buildAttempts(progress, questionMap) {
-  const drafts = (progress?.drafts || []).map((draft) => {
-    const rows = (draft.questions || []).map((rawQ, index) => {
-      const q = questionMap.get(rawQ.id) || rawQ;
-      const ans = draft.answers?.[index];
-      const answered = isAnswered(ans, q);
-      const essay = isEssayQuestion(q);
-      const correct = !essay && answered && ans === q.answer;
+  const safeDrafts = Array.isArray(progress?.drafts) ? progress.drafts : [];
+  const drafts = safeDrafts
+    .filter((draft) => draft && typeof draft === 'object')
+    .map((draft, draftIdx) => {
+      const rawQuestions = Array.isArray(draft.questions) ? draft.questions : [];
+      const rows = rawQuestions.map((rawQ, index) => {
+        const rawId = asText(rawQ?.id, `unknown-${index + 1}`);
+        const q = questionMap.get(rawId) || sanitizeFallbackQuestion(rawQ);
+        const ans = draft.answers?.[index];
+        const answered = q ? isAnswered(ans, q) : false;
+        const audioResp = isAudioResponseQuestion(q);
+        const essay = isEssayQuestion(q);
+        const openResp = audioResp || essay;
+        const correct = Boolean(!openResp && q && answered && ans === q.answer);
+        return {
+          id: rawId,
+          number: index + 1,
+          question: q,
+          selected: answered ? (openResp ? asText(ans) : ans) : null,
+          correct,
+          status: !answered ? 'unanswered' : audioResp ? 'audio_response' : essay ? 'essay' : correct ? 'correct' : 'wrong',
+        };
+      });
+      const answeredCount = rows.filter((r) => r.status !== 'unanswered').length;
+      const correctCount = rows.filter((r) => r.correct).length;
+      const essayCount = rows.filter((r) => r.status === 'essay' || r.status === 'audio_response').length;
+      const sectionId = asText(draft.sectionId, 'modul');
+      const topic = asText(draft.topic, `Draft ${draftIdx + 1}`);
       return {
-        id: q.id,
-        number: index + 1,
-        question: q,
-        selected: answered ? ans : null,
-        correct,
-        status: !answered ? 'unanswered' : essay ? 'essay' : correct ? 'correct' : 'wrong',
+        key: `draft-${sectionId}-${topic}-${draftIdx}`,
+        kind: 'draft',
+        sectionId,
+        topic,
+        date: null,
+        answeredCount,
+        correct: correctCount,
+        total: rows.length,
+        mcqTotal: rows.filter((r) => !isOpenResponseQuestion(r.question)).length,
+        essayCount,
+        hasDetails: true,
+        rows,
       };
     });
-    const answeredCount = rows.filter((r) => r.status !== 'unanswered').length;
-    const correctCount = rows.filter((r) => r.correct).length;
-    const essayCount = rows.filter((r) => r.status === 'essay').length;
-    return {
-      key: `draft-${draft.sectionId}-${draft.topic}`,
-      kind: 'draft',
-      sectionId: draft.sectionId,
-      topic: draft.topic,
-      date: null,
-      answeredCount,
-      correct: correctCount,
-      total: rows.length,
-      mcqTotal: rows.filter((r) => !isEssayQuestion(r.question)).length,
-      essayCount,
-      hasDetails: true,
-      rows,
-    };
-  });
 
-  const sessions = (progress?.sessions || []).map((session) => {
-    const hasDetails = Array.isArray(session.items) && session.items.length > 0;
-    const rows = hasDetails
-      ? session.items.map((item, index) => {
-          const q = questionMap.get(item.id);
-          const essay = item.type === 'essay' || isEssayQuestion(q);
-          if (essay) {
+  const safeSessions = Array.isArray(progress?.sessions) ? progress.sessions : [];
+  const sessions = safeSessions
+    .filter((session) => session && typeof session === 'object')
+    .map((session, sIdx) => {
+      const hasDetails = Array.isArray(session.items) && session.items.length > 0;
+      const rows = hasDetails
+        ? session.items
+            .filter((item) => item && typeof item === 'object')
+            .map((item, index) => {
+              const itemId = asText(item.id, `item-${index + 1}`);
+              const q = questionMap.get(itemId) || null;
+              const audioResp = item.type === 'audio_response' || isAudioResponseQuestion(q);
+              const essay = item.type === 'essay' || isEssayQuestion(q);
+              if (audioResp || essay) {
+                return {
+                  id: itemId,
+                  number: index + 1,
+                  question: q,
+                  selected: asText(item.selected),
+                  correct: false,
+                  status: audioResp ? 'audio_response' : 'essay',
+                };
+              }
+              const selected = isAnswered(item.selected, q) ? item.selected : null;
+              const correct = Boolean(item.correct);
+              return {
+                id: itemId,
+                number: index + 1,
+                question: q,
+                selected,
+                correct,
+                status: correct ? 'correct' : 'wrong',
+              };
+            })
+        : (Array.isArray(session.wrongIds) ? session.wrongIds : []).map((id, index) => {
+            const safeId = asText(id, `legacy-${index + 1}`);
             return {
-              id: item.id,
+              id: safeId,
               number: index + 1,
-              question: q,
-              selected: typeof item.selected === 'string' ? item.selected : '',
+              question: questionMap.get(safeId) || null,
+              selected: null,
               correct: false,
-              status: 'essay',
+              status: 'wrong',
+              legacy: true,
             };
-          }
-          const selected = isAnswered(item.selected, q) ? item.selected : null;
-          const correct = Boolean(item.correct);
-          return {
-            id: item.id,
-            number: index + 1,
-            question: q,
-            selected,
-            correct,
-            status: correct ? 'correct' : 'wrong',
-          };
-        })
-      : (session.wrongIds || []).map((id, index) => ({
-          id,
-          number: index + 1,
-          question: questionMap.get(id),
-          selected: null,
-          correct: false,
-          status: 'wrong',
-          legacy: true,
-        }));
+          });
 
-    const mcqTotal = typeof session.mcqTotal === 'number' ? session.mcqTotal : session.total;
-    const essayCount = typeof session.essayCompleted === 'number' ? session.essayCompleted : rows.filter((r) => r.status === 'essay').length;
-    return {
-      key: `session-${session.id}`,
-      kind: 'session',
-      sectionId: session.section,
-      topic: session.topic,
-      date: session.date,
-      updatedAt: session.updatedAt || null,
-      answeredCount: session.totalQuestions || session.total,
-      correct: session.correct,
-      total: session.total,
-      mcqTotal,
-      essayCount,
-      hasDetails,
-      rows,
-    };
-  });
+      const total = Number(session.total) || rows.length || 0;
+      const correct = Number(session.correct) || 0;
+      const mcqTotal = typeof session.mcqTotal === 'number' ? session.mcqTotal : total;
+      const essayCount =
+        typeof session.essayCompleted === 'number'
+          ? session.essayCompleted
+          : rows.filter((r) => r.status === 'essay' || r.status === 'audio_response').length;
+      return {
+        key: `session-${asText(String(session.id ?? sIdx))}`,
+        kind: 'session',
+        sectionId: asText(session.section, 'modul'),
+        topic: asText(session.topic, 'Latihan'),
+        date: asText(session.date) || null,
+        updatedAt: asText(session.updatedAt) || null,
+        answeredCount: Number(session.totalQuestions) || total,
+        correct,
+        total,
+        mcqTotal,
+        essayCount,
+        hasDetails,
+        rows,
+      };
+    });
 
   return [...drafts, ...sessions];
 }
@@ -128,6 +210,9 @@ export default function AdminPanel({ onBack }) {
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState(null);
+  const [detailMap, setDetailMap] = useState({});
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [detailError, setDetailError] = useState('');
   const [activeAttemptKey, setActiveAttemptKey] = useState(null);
   const [questionFilter, setQuestionFilter] = useState('all');
   const [remoteVersion, setRemoteVersion] = useState(0);
@@ -145,11 +230,27 @@ export default function AdminPanel({ onBack }) {
         loadAdminParticipants(),
         loadRemoteSection(THAHARAH_SECTION_ID).then(() => setRemoteVersion((v) => v + 1)).catch(() => {}),
       ]);
-      setParticipants(list);
+      setParticipants(Array.isArray(list) ? list : []);
     } catch (err) {
       setError(err.message || 'Gagal memuat data peserta.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const fetchParticipantDetail = async (userId) => {
+    if (!userId) return;
+    setLoadingDetail(true);
+    setDetailError('');
+    try {
+      const detail = await loadAdminParticipantDetail(userId);
+      if (detail) {
+        setDetailMap((prev) => ({ ...prev, [userId]: detail }));
+      }
+    } catch (err) {
+      setDetailError(err.message || 'Gagal memuat rincian progres peserta.');
+    } finally {
+      setLoadingDetail(false);
     }
   };
 
@@ -163,15 +264,11 @@ export default function AdminPanel({ onBack }) {
     let totalCorrect = 0;
     let totalAttempted = 0;
     for (const p of participants) {
-      const sessions = p.progress?.sessions || [];
-      const drafts = p.progress?.drafts || [];
-      if (sessions.length > 0 || drafts.length > 0) activeCount += 1;
-      totalSessions += sessions.length;
-      for (const s of sessions) {
-        if (s.mcqTotal === 0) continue;
-        totalCorrect += s.correct || 0;
-        totalAttempted += s.total || 0;
-      }
+      const s = summarizeFromLearner(p);
+      if (s.sessionsCount > 0 || s.draftsCount > 0) activeCount += 1;
+      totalSessions += s.sessionsCount;
+      totalCorrect += s.totalCorrect;
+      totalAttempted += s.gradedTotal;
     }
     return {
       totalParticipants: participants.length,
@@ -184,17 +281,22 @@ export default function AdminPanel({ onBack }) {
   const filteredParticipants = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return participants;
-    return participants.filter((p) => p.name.toLowerCase().includes(q) || p.email.toLowerCase().includes(q));
+    return participants.filter(
+      (p) => asText(p.name).toLowerCase().includes(q) || asText(p.email).toLowerCase().includes(q)
+    );
   }, [participants, search]);
 
-  const selectedParticipant = useMemo(
+  const selectedParticipantBase = useMemo(
     () => participants.find((p) => p.id === selectedId) || null,
     [participants, selectedId]
   );
 
+  const selectedParticipant = selectedId ? detailMap[selectedId] || selectedParticipantBase : null;
+  const hasFullProgress = Boolean(selectedParticipant && selectedParticipant.progress);
+
   const attempts = useMemo(
-    () => (selectedParticipant ? buildAttempts(selectedParticipant.progress, questionMap) : []),
-    [selectedParticipant, questionMap]
+    () => (hasFullProgress ? buildAttempts(selectedParticipant.progress || emptyProgress(), questionMap) : []),
+    [hasFullProgress, selectedParticipant, questionMap]
   );
 
   const activeAttempt = useMemo(
@@ -212,13 +314,14 @@ export default function AdminPanel({ onBack }) {
     setSelectedId(participant.id);
     setActiveAttemptKey(null);
     setQuestionFilter('all');
+    setDetailError('');
+    if (!participant.progress && !detailMap[participant.id]) {
+      fetchParticipantDetail(participant.id);
+    }
   };
 
   if (selectedParticipant) {
-    const sessions = selectedParticipant.progress?.sessions || [];
-    const gradedSessions = sessions.filter((s) => s.mcqTotal !== 0);
-    const totalAnswered = gradedSessions.reduce((sum, s) => sum + (s.total || 0), 0);
-    const totalCorrect = gradedSessions.reduce((sum, s) => sum + (s.correct || 0), 0);
+    const summary = summarizeFromLearner(selectedParticipant);
 
     return (
       <div className="admin-page">
@@ -233,18 +336,40 @@ export default function AdminPanel({ onBack }) {
             <p className="eyebrow">
               <Users size={14} /> DETAIL PESERTA
             </p>
-            <h1>{selectedParticipant.name}</h1>
+            <h1>{asText(selectedParticipant.name, 'Peserta')}</h1>
             <p>
-              {selectedParticipant.email} · {sessions.length} sesi selesai · Rata-rata{' '}
-              {totalAnswered ? `${pct(totalCorrect, totalAnswered)}%` : '—'}
+              {asText(selectedParticipant.email)} · {summary.sessionsCount} sesi selesai · Rata-rata{' '}
+              {summary.gradedTotal ? `${pct(summary.totalCorrect, summary.gradedTotal)}%` : '—'}
             </p>
           </div>
-          <button type="button" className="secondary-button" onClick={fetchParticipants} disabled={loading}>
-            <RotateCcw size={15} /> Muat ulang
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() => fetchParticipantDetail(selectedParticipant.id)}
+            disabled={loadingDetail}
+          >
+            {loadingDetail ? <LoaderCircle className="saving-spinner" size={15} /> : <RotateCcw size={15} />} Muat ulang
           </button>
         </div>
 
-        {attempts.length === 0 ? (
+        {detailError && (
+          <div className="database-status database-status-error" role="alert">
+            <div className="database-status-content">
+              <CircleHelp size={18} aria-hidden="true" />
+              <div>
+                <b>Gagal memuat detail peserta</b>
+                <p>{detailError}</p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {loadingDetail && !hasFullProgress ? (
+          <div className="admin-empty" role="status" aria-live="polite">
+            <LoaderCircle className="saving-spinner" size={24} />
+            <b>Memuat riwayat pengerjaan soal…</b>
+          </div>
+        ) : attempts.length === 0 ? (
           <div className="admin-empty">
             <BookOpen size={24} />
             <b>Belum ada soal yang dikerjakan</b>
@@ -257,6 +382,8 @@ export default function AdminPanel({ onBack }) {
               <div className="admin-attempt-list">
                 {attempts.map((attempt) => {
                   const isActive = activeAttempt?.key === attempt.key;
+                  const parsedDate = attempt.date ? new Date(attempt.date) : null;
+                  const validDate = parsedDate && !Number.isNaN(parsedDate.getTime());
                   return (
                     <button
                       type="button"
@@ -281,11 +408,15 @@ export default function AdminPanel({ onBack }) {
                       <small>
                         {attempt.kind === 'draft'
                           ? `${attempt.correct} benar dari ${attempt.answeredCount} dijawab`
-                          : `${attempt.correct}/${attempt.total} benar · ${new Date(attempt.date).toLocaleDateString('id-ID', {
-                              day: 'numeric',
-                              month: 'short',
-                              year: 'numeric',
-                            })}${attempt.updatedAt ? ' · diedit' : ''}`}
+                          : `${attempt.correct}/${attempt.total} benar${
+                              validDate
+                                ? ` · ${parsedDate.toLocaleDateString('id-ID', {
+                                    day: 'numeric',
+                                    month: 'short',
+                                    year: 'numeric',
+                                  })}`
+                                : ''
+                            }${attempt.updatedAt ? ' · diedit' : ''}`}
                       </small>
                     </button>
                   );
@@ -305,7 +436,7 @@ export default function AdminPanel({ onBack }) {
                         : `${activeAttempt.total} soal`}
                       {activeAttempt.essayCount > 0 ? ` · ${activeAttempt.essayCount} essay` : ''}
                       {activeAttempt.kind === 'draft' ? ` (${activeAttempt.answeredCount} sudah diperiksa)` : ''}
-                      {activeAttempt.updatedAt
+                      {activeAttempt.updatedAt && !Number.isNaN(new Date(activeAttempt.updatedAt).getTime())
                         ? ` · terakhir diedit ${new Date(activeAttempt.updatedAt).toLocaleDateString('id-ID', {
                             day: 'numeric',
                             month: 'short',
@@ -343,6 +474,15 @@ export default function AdminPanel({ onBack }) {
                         onClick={() => setQuestionFilter('essay')}
                       >
                         Essay ({activeAttempt.rows.filter((r) => r.status === 'essay').length})
+                      </button>
+                    )}
+                    {activeAttempt.rows.some((r) => r.status === 'audio_response') && (
+                      <button
+                        type="button"
+                        className={questionFilter === 'audio_response' ? 'active' : ''}
+                        onClick={() => setQuestionFilter('audio_response')}
+                      >
+                        Jawab Audio ({activeAttempt.rows.filter((r) => r.status === 'audio_response').length})
                       </button>
                     )}
                     {activeAttempt.kind === 'draft' && (
@@ -390,13 +530,17 @@ export default function AdminPanel({ onBack }) {
                         );
                       }
 
+                      const audioResponseQuestion = isAudioResponseQuestion(q) || row.status === 'audio_response';
                       const essayQuestion = isEssayQuestion(q);
                       const promptRtl = isArabicDominant(q.prompt);
+                      const essayAnsText = asText(row.selected);
+                      const essayAnsRtl = essayAnsText ? isArabicDominant(essayAnsText) : false;
+                      const audioAnswerUrl = audioResponseQuestion && isAudioAnswerRef(row.selected) ? getAudioAnswerUrl(row.selected) : '';
                       return (
                         <article key={`${row.id}-${row.number}`} className={`admin-question-card ${row.status}`}>
                           <div className="admin-question-meta">
                             <span className="pill-badge">
-                              #{row.number} · {q.title}
+                              #{row.number} · {asText(q.title, q.id)}
                             </span>
                             <span
                               className={`pill-badge ${
@@ -404,7 +548,7 @@ export default function AdminPanel({ onBack }) {
                                   ? 'tone-success'
                                   : row.status === 'wrong'
                                   ? 'tone-danger'
-                                  : row.status === 'essay'
+                                  : row.status === 'essay' || row.status === 'audio_response'
                                   ? 'tone-warning'
                                   : 'tone-neutral'
                               }`}
@@ -413,45 +557,76 @@ export default function AdminPanel({ onBack }) {
                                 ? 'Benar'
                                 : row.status === 'wrong'
                                 ? 'Salah'
+                                : row.status === 'audio_response'
+                                ? 'Jawab Audio'
                                 : row.status === 'essay'
                                 ? 'Essay'
                                 : 'Belum dijawab'}
                             </span>
                           </div>
                           <h3 className={promptRtl ? 'arabic-copy' : ''} dir={promptRtl ? 'rtl' : 'ltr'}>
-                            {q.prompt}
+                            {asText(q.prompt)}
                           </h3>
                           {q.arabic && (
                             <div className="arabic-question admin-arabic" dir="rtl">
-                              {q.arabic}
+                              {asText(q.arabic)}
                             </div>
                           )}
-                          {essayQuestion ? (
+                          {audioResponseQuestion ? (
+                            <div className="admin-essay-review">
+                              <div className="admin-essay-box">
+                                <span className="murajaah-label">
+                                  <Mic size={13} aria-hidden="true" /> Jawaban suara peserta
+                                </span>
+                                {audioAnswerUrl ? (
+                                  <audio className="audio-player" controls preload="metadata" src={audioAnswerUrl}>
+                                    Browser tidak mendukung pemutar audio.
+                                  </audio>
+                                ) : (
+                                  <p>— Belum ada rekaman suara —</p>
+                                )}
+                              </div>
+                              {q.modelAnswer && (
+                                <div className="admin-essay-box is-reference">
+                                  <span className="murajaah-label">Kunci / jawaban rujukan</span>
+                                  <p
+                                    className={isArabicDominant(q.modelAnswer) ? 'arabic-copy' : ''}
+                                    dir={isArabicDominant(q.modelAnswer) ? 'rtl' : 'ltr'}
+                                  >
+                                    {asText(q.modelAnswer)}
+                                  </p>
+                                </div>
+                              )}
+                            </div>
+                          ) : essayQuestion ? (
                             <div className="admin-essay-review">
                               <div className="admin-essay-box">
                                 <span className="murajaah-label">Jawaban peserta</span>
-                                <p className="arabic-copy" dir="rtl">
-                                  {row.selected || '— Belum dijawab —'}
+                                <p className={essayAnsRtl ? 'arabic-copy' : ''} dir={essayAnsText ? (essayAnsRtl ? 'rtl' : 'ltr') : 'ltr'}>
+                                  {essayAnsText || '— Belum dijawab —'}
                                 </p>
                               </div>
                               {q.modelAnswer && (
                                 <div className="admin-essay-box is-reference">
                                   <span className="murajaah-label">Kunci / jawaban rujukan</span>
-                                  <p className={isArabicDominant(q.modelAnswer) ? 'arabic-copy' : ''} dir={isArabicDominant(q.modelAnswer) ? 'rtl' : 'ltr'}>
-                                    {q.modelAnswer}
+                                  <p
+                                    className={isArabicDominant(q.modelAnswer) ? 'arabic-copy' : ''}
+                                    dir={isArabicDominant(q.modelAnswer) ? 'rtl' : 'ltr'}
+                                  >
+                                    {asText(q.modelAnswer)}
                                   </p>
                                 </div>
                               )}
                             </div>
                           ) : (
                             <div className="admin-options">
-                              {(q.options || []).map((opt, idx) => {
+                              {(Array.isArray(q.options) ? q.options : []).map((opt, idx) => {
+                                const optStr = asText(opt);
                                 const isChosen = row.selected === idx;
                                 const isAnswer = q.answer === idx;
+                                const transcript = asText(q.optionTranscripts?.[idx]);
                                 const displayText =
-                                  q.type === 'mcq_audio' && q.optionTranscripts?.[idx]
-                                    ? `${opt} — ${q.optionTranscripts[idx]}`
-                                    : opt;
+                                  q.type === 'mcq_audio' && transcript ? `${optStr} — ${transcript}` : optStr;
                                 const optRtl = isArabicDominant(displayText);
                                 const cls = [
                                   'admin-option',
@@ -612,42 +787,33 @@ export default function AdminPanel({ onBack }) {
               </thead>
               <tbody>
                 {filteredParticipants.map((learner) => {
-                  const sessions = learner.progress?.sessions || [];
-                  const drafts = learner.progress?.drafts || [];
-                  const gradedSessions = sessions.filter((s) => s.mcqTotal !== 0);
-                  const totalQuestions = sessions.reduce((s, item) => s + (item.totalQuestions || item.total || 0), 0);
-                  const gradedTotal = gradedSessions.reduce((s, item) => s + (item.total || 0), 0);
-                  const totalCorrect = gradedSessions.reduce((s, item) => s + (item.correct || 0), 0);
-                  const draftAnswered = drafts.reduce(
-                    (s, d) => s + (d.answers?.filter((ans, idx) => isAnswered(ans, d.questions?.[idx])).length || 0),
-                    0
-                  );
-                  const avg = gradedTotal ? pct(totalCorrect, gradedTotal) : null;
+                  const s = summarizeFromLearner(learner);
+                  const avg = s.gradedTotal ? pct(s.totalCorrect, s.gradedTotal) : null;
                   const statusLabel =
-                    sessions.length > 0
-                      ? `${sessions.length} sesi selesai`
-                      : drafts.length > 0
+                    s.sessionsCount > 0
+                      ? `${s.sessionsCount} sesi selesai`
+                      : s.draftsCount > 0
                       ? 'Sedang mengerjakan'
                       : 'Belum mulai';
                   const statusTone =
-                    sessions.length > 0 ? 'tone-success' : drafts.length > 0 ? '' : 'tone-neutral';
+                    s.sessionsCount > 0 ? 'tone-success' : s.draftsCount > 0 ? '' : 'tone-neutral';
 
                   return (
                     <tr key={learner.id} className="admin-row-clickable" onClick={() => openParticipant(learner)}>
                       <td>
-                        <b>{learner.name}</b>
-                        <small>{learner.email}</small>
+                        <b>{asText(learner.name, 'Peserta')}</b>
+                        <small>{asText(learner.email)}</small>
                       </td>
                       <td>
                         <span className={`pill-badge ${statusTone}`}>{statusLabel}</span>
                       </td>
                       <td>
-                        <b>{totalQuestions + draftAnswered} soal</b>
+                        <b>{s.totalQuestions + s.draftAnswered} soal</b>
                         <small>
-                          {drafts.length > 0
-                            ? `${drafts.length} progres berlangsung`
-                            : sessions[0]
-                            ? `Terakhir: ${sessions[0].topic}`
+                          {s.draftsCount > 0
+                            ? `${s.draftsCount} progres berlangsung`
+                            : s.lastTopic
+                            ? `Terakhir: ${s.lastTopic}`
                             : 'Belum ada latihan'}
                         </small>
                       </td>
@@ -658,7 +824,7 @@ export default function AdminPanel({ onBack }) {
                               <span style={{ width: `${avg}%` }} />
                             </div>
                             <small>
-                              {avg}% ({totalCorrect}/{gradedTotal})
+                              {avg}% ({s.totalCorrect}/{s.gradedTotal})
                             </small>
                           </>
                         ) : (

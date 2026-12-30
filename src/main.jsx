@@ -13,6 +13,8 @@ import {
   LoaderCircle,
   LogOut,
   Menu,
+  Mic,
+  Moon,
   PanelLeftClose,
   PanelLeftOpen,
   PenLine,
@@ -20,6 +22,7 @@ import {
   Save,
   ShieldCheck,
   Sparkles,
+  Sun,
   Target,
   Trophy,
   UserRound,
@@ -30,6 +33,9 @@ import {
   ALL_SECTION_ID,
   REVIEW_WRONG_SECTION_ID,
   THAHARAH_27_30_SECTION_ID,
+  THAHARAH_31_35_SECTION_ID,
+  THAHARAH_36_40_SECTION_ID,
+  THAHARAH_41_45_SECTION_ID,
   THAHARAH_SECTION_ID,
   getAllLoadedQuestions,
   getQuestionCount,
@@ -46,22 +52,80 @@ import {
   buildQuizResult,
   buildSessionFromResult,
   cancelEditQuizAnswer,
+  getAudioAnswerUrl,
   goToQuestion,
   isAnswered,
+  isAudioAnswerRef,
+  isAudioResponseQuestion,
   isEssayQuestion,
+  isOpenResponseQuestion,
   nextUnansweredIndex,
   reopenQuizAnswer,
   restoreQuizSession,
   selectQuizAnswer,
   submitQuizAnswer,
 } from './quiz';
+import AudioResponseRecorder from './AudioResponseRecorder';
 import QuestionNavigation from './QuestionNavigation';
+import { clearMemoryAnnotationCache } from './kitabAnnotations';
 import './styles.css';
 
 const AdminPanel = lazy(() => import('./AdminPanel'));
 const KitabLibrary = lazy(() => import('./KitabLibrary'));
 const REVIEW_WRONG_TOPIC = 'Soal Salah';
 const SIDEBAR_PREF_KEY = 'mumti_sidebar_open_v1';
+const THEME_PREF_KEY = 'mumti_theme_v1';
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  try {
+    const savedTheme = window.localStorage.getItem(THEME_PREF_KEY);
+    if (savedTheme === 'dark' || savedTheme === 'light') {
+      document.documentElement.dataset.theme = savedTheme;
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+class AppErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error) {
+    return {
+      hasError: true,
+      message: error?.message || 'Terjadi kendala saat menampilkan halaman ini.',
+    };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <main className="loading-page" role="alert">
+          <div className="loading-content">
+            <h1>Halaman perlu dimuat ulang</h1>
+            <p>{this.state.message}</p>
+            <div style={{ marginTop: 18, display: 'flex', justifyContent: 'center', gap: 10 }}>
+              <button
+                type="button"
+                className="primary-button"
+                onClick={() => {
+                  this.setState({ hasError: false, message: '' });
+                  if (typeof window !== 'undefined') window.location.reload();
+                }}
+              >
+                <RotateCcw size={16} /> Muat ulang aplikasi
+              </button>
+            </div>
+          </div>
+        </main>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 const shuffle = (items) => {
   const copy = [...items];
@@ -82,6 +146,9 @@ const isArabicDominant = (text) => {
 
 const getSectionShortLabel = (id) => {
   if (id === REVIEW_WRONG_SECTION_ID) return 'Ulangi Salah';
+  if (id === THAHARAH_41_45_SECTION_ID) return 'Hal. 41–45';
+  if (id === THAHARAH_36_40_SECTION_ID) return 'Hal. 36–40';
+  if (id === THAHARAH_31_35_SECTION_ID) return 'Hal. 31–35';
   if (id === THAHARAH_27_30_SECTION_ID) return 'Hal. 27–30';
   if (id === THAHARAH_SECTION_ID) return 'Hal. 25–26';
   if (id === ALL_SECTION_ID) return 'Hal. 5–24';
@@ -181,9 +248,54 @@ const TOPIC_META_THAHARAH_27_30 = {
   },
 };
 
+const makeThaharahTopicMeta = (nahwuSummary, shorofSummary, pemahamanSummary) => ({
+  Nahwu: {
+    num: '01',
+    arabic: 'نَحْوٌ',
+    summary: nahwuSummary,
+    cta: 'Mulai Nahwu',
+  },
+  Shorof: {
+    num: '02',
+    arabic: 'صَرْفٌ',
+    summary: shorofSummary,
+    cta: 'Mulai Shorof',
+  },
+  'Pelajaran & Pemahaman': {
+    num: '03',
+    arabic: 'عِلْمٌ',
+    summary: pemahamanSummary,
+    cta: 'Mulai Pemahaman',
+  },
+});
+
+const TOPIC_META_THAHARAH_31_35 = makeThaharahTopicMeta(
+  "Latihan khabar laisa, la nafiyah lil-jinsi, tamyiz 'adad, & maf'ul li-ajlih (hal. 31–35).",
+  "Latihan isim fa'il, isim makan, ajwaf wawi, & ya' nisbah (hal. 31–35).",
+  "Uji pemahaman istihalah, ta'lil bil-khilaf, garam air/mineral, & air berubah (hal. 31–35)."
+);
+
+const TOPIC_META_THAHARAH_36_40 = makeThaharahTopicMeta(
+  "Latihan jumlah mu'taridhah, tamyiz rithl, fi'il taukid, & i'rab hadis air (hal. 36–40).",
+  'Latihan isim marrah, majhul khumasi, mitsal wawi, & masdar mimi (hal. 36–40).',
+  "Uji pemahaman air musta'mal, kadar dua qullah, & mazhab mutaqaddimin/muta'akhkhirin (hal. 36–40)."
+);
+
+const TOPIC_META_THAHARAH_41_45 = makeThaharahTopicMeta(
+  "Latihan fa'il mu'akhkhar, mamnu' minash-sharf, jazm mu'tal, & maf'ul muthlaq (hal. 41–45).",
+  "Latihan isim maf'ul, isim makan ajwaf, shighah muntahal jumu', & tafa'ul (hal. 41–45).",
+  "Uji tarjih Ibnu Taimiyah, mashani' Makkah, 7 syarat khalwah, & hadis Maimunah (hal. 41–45)."
+);
+
 const getTopicMeta = (sectionId, topicName, index, count) => {
   const table =
-    sectionId === THAHARAH_27_30_SECTION_ID
+    sectionId === THAHARAH_41_45_SECTION_ID
+      ? TOPIC_META_THAHARAH_41_45
+      : sectionId === THAHARAH_36_40_SECTION_ID
+      ? TOPIC_META_THAHARAH_36_40
+      : sectionId === THAHARAH_31_35_SECTION_ID
+      ? TOPIC_META_THAHARAH_31_35
+      : sectionId === THAHARAH_27_30_SECTION_ID
       ? TOPIC_META_THAHARAH_27_30
       : sectionId === THAHARAH_SECTION_ID
       ? TOPIC_META_THAHARAH
@@ -207,12 +319,14 @@ const formatDateShort = (iso) => {
 
 const describeTopicBreakdown = (items) => {
   const audioCount = items.filter((q) => q.type === 'mcq_audio').length;
+  const audioResponseCount = items.filter((q) => q.type === 'audio_response').length;
   const essayCount = items.filter((q) => q.type === 'essay').length;
-  const textCount = items.length - audioCount - essayCount;
-  if (!audioCount && !essayCount) return `${items.length} soal · latihan bertahap`;
+  const textCount = items.length - audioCount - audioResponseCount - essayCount;
+  if (!audioCount && !audioResponseCount && !essayCount) return `${items.length} soal · latihan bertahap`;
   const parts = [`${items.length} soal`];
   if (textCount) parts.push(`${textCount} PG teks`);
   if (audioCount) parts.push(`${audioCount} PG audio`);
+  if (audioResponseCount) parts.push(`${audioResponseCount} jawab audio`);
   if (essayCount) parts.push(`${essayCount} essay`);
   return parts.join(' · ');
 };
@@ -257,6 +371,33 @@ function App() {
     }
     return true;
   });
+
+  const [theme, setTheme] = useState(() => {
+    if (typeof window === 'undefined') return 'light';
+    try {
+      const saved = window.localStorage.getItem(THEME_PREF_KEY);
+      if (saved === 'dark' || saved === 'light') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 'light';
+  });
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.dataset.theme = theme;
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', theme === 'dark' ? '#171A21' : '#EBE8E1');
+    }
+    try {
+      window.localStorage.setItem(THEME_PREF_KEY, theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
+
+  const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
 
   useEffect(() => {
     if (typeof window === 'undefined' || window.innerWidth <= 860) return;
@@ -336,6 +477,9 @@ function App() {
           if (parsed.screen === 'profile') {
             initialScreen = 'profile';
             initialNav = 'profile';
+          } else if (parsed.screen === 'kitab') {
+            initialScreen = 'kitab';
+            initialNav = 'kitab';
           } else if (parsed.screen === 'admin' && account.role === 'admin') {
             initialScreen = 'admin';
             initialNav = 'admin';
@@ -399,6 +543,9 @@ function App() {
       if (parsed.screen === 'profile') {
         setActiveNav('profile');
         setScreen('profile');
+      } else if (parsed.screen === 'kitab') {
+        setActiveNav('kitab');
+        setScreen('kitab');
       } else if (parsed.screen === 'admin' && current.user.role === 'admin') {
         setActiveNav('admin');
         setScreen('admin');
@@ -720,6 +867,7 @@ function App() {
     if (failed.current) return setSyncError('Simpan progres yang tertunda sebelum keluar.');
     try {
       await clearAuth();
+      clearMemoryAnnotationCache();
       setUser(null);
       setProgress(emptyProgress());
       setSession(null);
@@ -791,6 +939,9 @@ function App() {
 
   return (
     <div className={`app-shell ${screen === 'login' ? 'auth-shell' : ''}`}>
+      <a href="#main-workspace" className="skip-link">
+        Loncat ke konten utama
+      </a>
       {showSidebarShell && (
         <>
           <header className="mobile-topbar">
@@ -805,9 +956,20 @@ function App() {
               </button>
               <BrandLogo />
             </div>
-            <span className="avatar" aria-hidden="true">
-              {(user?.name || 'P').slice(0, 1).toUpperCase()}
-            </span>
+            <div className="mobile-topbar-right">
+              <button
+                type="button"
+                className="mobile-menu-btn"
+                onClick={toggleTheme}
+                aria-label={theme === 'dark' ? 'Mode terang' : 'Mode malam'}
+                title={theme === 'dark' ? 'Mode terang' : 'Mode malam'}
+              >
+                {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+              </button>
+              <span className="avatar" aria-hidden="true">
+                {(user?.name || 'P').slice(0, 1).toUpperCase()}
+              </span>
+            </div>
           </header>
 
           {!sidebarOpen && (
@@ -826,6 +988,8 @@ function App() {
             open={sidebarOpen}
             activeNav={activeNav}
             user={user}
+            theme={theme}
+            onToggleTheme={toggleTheme}
             onClose={() => setSidebarOpen(false)}
             onHome={goHome}
             onKitab={goKitab}
@@ -838,6 +1002,7 @@ function App() {
       )}
 
       <main
+        id="main-workspace"
         className={
           screen === 'login'
             ? ''
@@ -846,7 +1011,9 @@ function App() {
             : `workspace ${!sidebarOpen ? 'workspace-expanded' : ''}`
         }
       >
-        {screen === 'login' && <Login onLogin={login} initialError={syncError} />}
+        {screen === 'login' && (
+          <Login onLogin={login} initialError={syncError} theme={theme} onToggleTheme={toggleTheme} />
+        )}
 
         {(syncError || (user && pending.current > 0)) && screen !== 'login' && (
           <div className={`database-status ${syncError ? 'database-status-error' : ''}`} role={syncError ? 'alert' : 'status'}>
@@ -965,7 +1132,13 @@ function App() {
               </div>
             }
           >
-            <KitabLibrary user={user} onBack={goHome} onOpenQuizSection={startSelection} />
+            <KitabLibrary
+              user={user}
+              theme={theme}
+              onToggleTheme={toggleTheme}
+              onBack={goHome}
+              onOpenQuizSection={startSelection}
+            />
           </Suspense>
         )}
 
@@ -985,6 +1158,8 @@ function App() {
             session={session}
             draftDirty={draftDirty}
             saving={Boolean(pending.current)}
+            theme={theme}
+            onToggleTheme={toggleTheme}
             onNavigate={navigateQuestion}
             onAnswer={(value) => {
               if (!pending.current && !failed.current) {
@@ -1025,6 +1200,8 @@ function App() {
             session={session}
             remainingWrongCount={progress.wrongIds?.length || 0}
             startingTopicKey={startingTopicKey}
+            theme={theme}
+            onToggleTheme={toggleTheme}
             onHome={goHome}
             onEditAnswers={(questionIndex = 0, openForEdit = false) => {
               if (session?.result) editSavedSession(session.result, questionIndex, openForEdit);
@@ -1111,13 +1288,39 @@ function App() {
 
 function ConfirmDialog({ id, icon, title, description, cancelLabel, confirmLabel, onCancel, onConfirm }) {
   const cancelRef = useRef(onCancel);
+  const dialogRef = useRef(null);
   cancelRef.current = onCancel;
   useEffect(() => {
+    const previousFocus = typeof document !== 'undefined' ? document.activeElement : null;
     const onKeyDown = (event) => {
-      if (event.key === 'Escape') cancelRef.current();
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        cancelRef.current();
+        return;
+      }
+      if (event.key === 'Tab' && dialogRef.current) {
+        const focusables = dialogRef.current.querySelectorAll(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        if (!focusables.length) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      if (previousFocus && typeof previousFocus.focus === 'function') {
+        previousFocus.focus();
+      }
+    };
   }, []);
 
   return (
@@ -1129,6 +1332,7 @@ function ConfirmDialog({ id, icon, title, description, cancelLabel, confirmLabel
       }}
     >
       <section
+        ref={dialogRef}
         className="confirm-dialog"
         role="alertdialog"
         aria-modal="true"
@@ -1178,7 +1382,20 @@ function SaveNotification({ notification, onClose }) {
   );
 }
 
-function Sidebar({ open, activeNav, user, onClose, onHome, onKitab, onProgress, onProfile, onAdmin, onLogout }) {
+function Sidebar({
+  open,
+  activeNav,
+  user,
+  theme,
+  onToggleTheme,
+  onClose,
+  onHome,
+  onKitab,
+  onProgress,
+  onProfile,
+  onAdmin,
+  onLogout,
+}) {
   return (
     <>
       <aside className={`sidebar ${open ? 'open' : ''}`} aria-hidden={!open} inert={!open}>
@@ -1252,6 +1469,15 @@ function Sidebar({ open, activeNav, user, onClose, onHome, onKitab, onProgress, 
               <small>{user?.role === 'admin' ? 'Administrator' : 'Peserta belajar'}</small>
             </span>
           </div>
+          <button
+            type="button"
+            className="secondary-button small-button sidebar-theme-btn"
+            onClick={onToggleTheme}
+            aria-label={theme === 'dark' ? 'Beralih ke Mode Terang' : 'Beralih ke Mode Baca Malam'}
+          >
+            {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+            {theme === 'dark' ? 'Mode Terang' : 'Mode Baca Malam'}
+          </button>
           <button type="button" className="secondary-button small-button sidebar-logout" onClick={onLogout}>
             <LogOut size={15} /> Keluar akun
           </button>
@@ -1456,7 +1682,7 @@ function Profile({ user, progress, startingTopicKey, onReviewWrong, onEditSessio
   );
 }
 
-function Login({ onLogin, initialError = '' }) {
+function Login({ onLogin, initialError = '', theme = 'light', onToggleTheme }) {
   const [mode, setMode] = useState('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -1467,6 +1693,13 @@ function Login({ onLogin, initialError = '' }) {
 
   const isAdmin = mode === 'admin';
   const isRegister = mode === 'register';
+  const totalBankCount =
+    getQuestionCount(ALL_SECTION_ID) +
+    getQuestionCount(THAHARAH_SECTION_ID) +
+    getQuestionCount(THAHARAH_27_30_SECTION_ID) +
+    getQuestionCount(THAHARAH_31_35_SECTION_ID) +
+    getQuestionCount(THAHARAH_36_40_SECTION_ID) +
+    getQuestionCount(THAHARAH_41_45_SECTION_ID);
 
   const submit = async (event) => {
     event.preventDefault();
@@ -1522,30 +1755,43 @@ function Login({ onLogin, initialError = '' }) {
               طَلَبُ الْعِلْمِ
             </div>
             <span className="auth-quote-sub">
-              adalah perjalanan yang mulia — 112 soal Nahwu, Shorof, dan Pemahaman
+              adalah perjalanan yang mulia — {totalBankCount} soal Nahwu, Shorof, Pemahaman &amp; Pustaka Kitab
             </span>
           </div>
         </div>
 
         <div className="auth-metrics">
           <div className="auth-metric">
-            <strong>112 Soal</strong>
-            <span>Hal. 5–24 &amp; 25–26</span>
+            <strong>{totalBankCount} Soal</strong>
+            <span>Hal. 5–30</span>
           </div>
           <div className="auth-metric">
-            <strong>3 Topik Inti</strong>
-            <span>Nahwu · Shorof · Ilmu</span>
+            <strong>544 Hlm</strong>
+            <span>Pustaka Kitab Jilid 1</span>
           </div>
           <div className="auth-metric">
             <strong>Auto Simpan</strong>
-            <span>Draft & riwayat DB</span>
+            <span>Draft &amp; riwayat DB</span>
           </div>
         </div>
       </div>
 
       <div className="auth-form-panel">
-        <div className="auth-mobile-brand">
-          <BrandLogo />
+        <div className="auth-panel-topbar">
+          <div className="auth-mobile-brand">
+            <BrandLogo />
+          </div>
+          {onToggleTheme && (
+            <button
+              type="button"
+              className="secondary-button small-button theme-toggle-btn"
+              onClick={onToggleTheme}
+              aria-label={theme === 'dark' ? 'Beralih ke Mode Terang' : 'Beralih ke Mode Baca Malam'}
+            >
+              {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+              <span>{theme === 'dark' ? 'Mode Terang' : 'Mode Malam'}</span>
+            </button>
+          )}
         </div>
 
         {initialError && (
@@ -1730,15 +1976,19 @@ function Home({
   const total = gradedSessions.reduce((a, s) => a + s.correct, 0);
   const attempted = gradedSessions.reduce((a, s) => a + s.total, 0);
   const mainSection = sections.find((section) => section.id === ALL_SECTION_ID);
-  const thaharahSection = sections.find((section) => section.id === THAHARAH_SECTION_ID);
-  const thaharah27_30Section = sections.find((section) => section.id === THAHARAH_27_30_SECTION_ID);
+  const featuredThaharahSections = [
+    THAHARAH_41_45_SECTION_ID,
+    THAHARAH_36_40_SECTION_ID,
+    THAHARAH_31_35_SECTION_ID,
+    THAHARAH_27_30_SECTION_ID,
+    THAHARAH_SECTION_ID,
+  ]
+    .map((id) => sections.find((section) => section.id === id))
+    .filter(Boolean);
   const mainQuestions = getQuestionsForSection(ALL_SECTION_ID);
-  const thaharahQuestions = getQuestionsForSection(THAHARAH_SECTION_ID);
-  const thaharah27_30Questions = getQuestionsForSection(THAHARAH_27_30_SECTION_ID);
   const totalBankCount =
     getQuestionCount(ALL_SECTION_ID) +
-    getQuestionCount(THAHARAH_SECTION_ID) +
-    getQuestionCount(THAHARAH_27_30_SECTION_ID);
+    featuredThaharahSections.reduce((sum, s) => sum + getQuestionCount(s.id), 0);
 
   return (
     <div className="home-page">
@@ -1913,143 +2163,88 @@ function Home({
             <h2>Pilih ruang latihan</h2>
           </div>
           <p className="muted">
-            Tersedia modul Muqoddimah (hal. 5–24) serta Kitab ath-Thaharah (hal. 25–26 &amp; hal. 27–30).
+            Tersedia modul Muqoddimah (hal. 5–24) serta Kitab ath-Thaharah (hal. 25–45).
           </p>
         </div>
 
-        {thaharah27_30Section && (
-          <div className="module-card module-card-highlight">
-            <div className="module-card-header">
-              <div className="featured-room-copy">
-                <div className="featured-room-meta">
-                  <span className="pill-badge">{thaharah27_30Section.eyebrow}</span>
-                  <span className="pill-badge tone-warning">PG Teks · Audio · Essay</span>
-                  <span className="muted">
-                    {getQuestionCount(thaharah27_30Section.id)} soal · {thaharah27_30Section.topics.length} topik
-                  </span>
+        {featuredThaharahSections.map((sec) => {
+          const secQuestions = getQuestionsForSection(sec.id);
+          return (
+            <div key={sec.id} className="module-card module-card-highlight">
+              <div className="module-card-header">
+                <div className="featured-room-copy">
+                  <div className="featured-room-meta">
+                    <span className="pill-badge">{sec.eyebrow}</span>
+                    <span className="pill-badge tone-warning">
+                      {sec.hasAudioResponse ? 'PG Teks · PG Audio · Jawab Audio · Essay' : 'PG Teks · Audio · Essay'}
+                    </span>
+                    <span className="muted">
+                      {getQuestionCount(sec.id)} soal · {sec.topics.length} topik
+                    </span>
+                  </div>
+                  <h3>{sec.title}</h3>
+                  <p>{sec.description}</p>
                 </div>
-                <h3>{thaharah27_30Section.title}</h3>
-                <p>{thaharah27_30Section.description}</p>
+                <button
+                  type="button"
+                  className="primary-button featured-room-action"
+                  onClick={() => onSelect(sec.id)}
+                >
+                  Buka daftar topik <ArrowRight size={16} />
+                </button>
               </div>
-              <button
-                type="button"
-                className="primary-button featured-room-action"
-                onClick={() => onSelect(thaharah27_30Section.id)}
-              >
-                Buka daftar topik <ArrowRight size={16} />
-              </button>
-            </div>
 
-            <div className="topic-shortcuts-grid">
-              {(thaharah27_30Section.topics || []).map((topicName, index) => {
-                const topicItems = thaharah27_30Questions.filter((q) => q.topic === topicName);
-                const count = topicItems.length;
-                const meta = getTopicMeta(THAHARAH_27_30_SECTION_ID, topicName, index, count);
-                const hasDraft = progress.drafts?.some(
-                  (d) => d.sectionId === THAHARAH_27_30_SECTION_ID && d.topic === topicName
-                );
-                const isStarting = startingTopicKey === `${THAHARAH_27_30_SECTION_ID}:${topicName}`;
-                return (
-                  <button
-                    key={`${THAHARAH_27_30_SECTION_ID}-${topicName}`}
-                    type="button"
-                    className="topic-shortcut-card"
-                    disabled={isStarting}
-                    onClick={() => onStartTopic(topicName, THAHARAH_27_30_SECTION_ID)}
-                  >
-                    <div className="topic-shortcut-top">
-                      <span className="pill-badge topic-badge">
-                        <span className="topic-badge-num">{meta.num}</span>
-                        {meta.arabic && (
+              <div className="topic-shortcuts-grid">
+                {(sec.topics || []).map((topicName, index) => {
+                  const topicItems = secQuestions.filter((q) => q.topic === topicName);
+                  const count = topicItems.length;
+                  const meta = getTopicMeta(sec.id, topicName, index, count);
+                  const hasDraft = progress.drafts?.some(
+                    (d) => d.sectionId === sec.id && d.topic === topicName
+                  );
+                  const isStarting = startingTopicKey === `${sec.id}:${topicName}`;
+                  return (
+                    <button
+                      key={`${sec.id}-${topicName}`}
+                      type="button"
+                      className="topic-shortcut-card"
+                      disabled={isStarting}
+                      onClick={() => onStartTopic(topicName, sec.id)}
+                    >
+                      <div className="topic-shortcut-top">
+                        <span className="pill-badge topic-badge">
+                          <span className="topic-badge-num">{meta.num}</span>
+                          {meta.arabic && (
+                            <>
+                              <span className="topic-badge-sep" aria-hidden="true">·</span>
+                              <span className="topic-badge-ar" lang="ar" dir="rtl">{meta.arabic}</span>
+                            </>
+                          )}
+                        </span>
+                        <span className="muted">{count ? `${count} soal` : getSectionShortLabel(sec.id)}</span>
+                      </div>
+                      <div className="topic-shortcut-body">
+                        <h4>{topicName}</h4>
+                        <p>{meta.summary}</p>
+                      </div>
+                      <span className="topic-shortcut-cta">
+                        {isStarting ? (
                           <>
-                            <span className="topic-badge-sep" aria-hidden="true">·</span>
-                            <span className="topic-badge-ar" lang="ar" dir="rtl">{meta.arabic}</span>
+                            <LoaderCircle className="saving-spinner" size={15} /> Memuat soal…
+                          </>
+                        ) : (
+                          <>
+                            {hasDraft ? `Lanjutkan ${topicName}` : meta.cta} <ArrowRight size={15} />
                           </>
                         )}
                       </span>
-                      <span className="muted">{count ? `${count} soal` : 'Hal. 27–30'}</span>
-                    </div>
-                    <div className="topic-shortcut-body">
-                      <h4>{topicName}</h4>
-                      <p>{meta.summary}</p>
-                    </div>
-                    <span className="topic-shortcut-cta">
-                      {hasDraft ? `Lanjutkan ${topicName}` : meta.cta} <ArrowRight size={15} />
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {thaharahSection && (
-          <div className="module-card module-card-highlight">
-            <div className="module-card-header">
-              <div className="featured-room-copy">
-                <div className="featured-room-meta">
-                  <span className="pill-badge">{thaharahSection.eyebrow}</span>
-                  <span className="pill-badge tone-warning">PG Teks · Audio · Essay</span>
-                  <span className="muted">
-                    {getQuestionCount(thaharahSection.id)} soal · {thaharahSection.topics.length} topik
-                  </span>
-                </div>
-                <h3>{thaharahSection.title}</h3>
-                <p>{thaharahSection.description}</p>
+                    </button>
+                  );
+                })}
               </div>
-              <button type="button" className="primary-button featured-room-action" onClick={() => onSelect(thaharahSection.id)}>
-                Buka daftar topik <ArrowRight size={16} />
-              </button>
             </div>
-
-            <div className="topic-shortcuts-grid">
-              {(thaharahSection.topics || []).map((topicName, index) => {
-                const topicItems = thaharahQuestions.filter((q) => q.topic === topicName);
-                const count = topicItems.length;
-                const meta = getTopicMeta(THAHARAH_SECTION_ID, topicName, index, count);
-                const hasDraft = progress.drafts?.some((d) => d.sectionId === THAHARAH_SECTION_ID && d.topic === topicName);
-                const isStarting = startingTopicKey === `${THAHARAH_SECTION_ID}:${topicName}`;
-                return (
-                  <button
-                    key={`${THAHARAH_SECTION_ID}-${topicName}`}
-                    type="button"
-                    className="topic-shortcut-card"
-                    disabled={isStarting}
-                    onClick={() => onStartTopic(topicName, THAHARAH_SECTION_ID)}
-                  >
-                    <div className="topic-shortcut-top">
-                      <span className="pill-badge topic-badge">
-                        <span className="topic-badge-num">{meta.num}</span>
-                        {meta.arabic && (
-                          <>
-                            <span className="topic-badge-sep" aria-hidden="true">·</span>
-                            <span className="topic-badge-ar" lang="ar" dir="rtl">{meta.arabic}</span>
-                          </>
-                        )}
-                      </span>
-                      <span className="muted">{count ? `${count} soal` : 'Hal. 25–26'}</span>
-                    </div>
-                    <div className="topic-shortcut-body">
-                      <h4>{topicName}</h4>
-                      <p>{meta.summary}</p>
-                    </div>
-                    <span className="topic-shortcut-cta">
-                      {isStarting ? (
-                        <>
-                          <LoaderCircle className="saving-spinner" size={15} /> Memuat soal…
-                        </>
-                      ) : (
-                        <>
-                          {hasDraft ? `Lanjutkan ${topicName}` : meta.cta} <ArrowRight size={15} />
-                        </>
-                      )}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
+          );
+        })}
 
         {mainSection && (
           <div className="module-card">
@@ -2215,6 +2410,8 @@ function Quiz({
   session,
   draftDirty,
   saving,
+  theme = 'light',
+  onToggleTheme,
   onNavigate,
   onAnswer,
   onSubmit,
@@ -2229,20 +2426,29 @@ function Quiz({
   const q = session.questions[session.index];
   const questionType = q.type || 'mcq_text';
   const isAudio = questionType === 'mcq_audio';
+  const isAudioResponse = isAudioResponseQuestion(q);
   const isEssay = isEssayQuestion(q);
+  const isOpenResponse = isOpenResponseQuestion(q);
+  const hasPromptAudio = isAudio || isAudioResponse;
+  const directAudioUrl = typeof q.audioUrl === 'string' ? q.audioUrl.trim() : '';
+  const hasDriveAudio = Boolean(typeof q.audioDriveId === 'string' && q.audioDriveId.trim());
+  const resolvedAudioSrc = directAudioUrl || (hasDriveAudio ? `/api/drive-audio?id=${encodeURIComponent(q.audioDriveId.trim())}` : '');
+  const hasAudioSource = Boolean(resolvedAudioSrc);
   const isEditingSaved = Boolean(session.editingSessionId);
-  const isCorrect = !isEssay && session.selected === q.answer;
+  const isCorrect = !isOpenResponse && session.selected === q.answer;
   const answeredCount = session.answers.filter((ans, idx) => isAnswered(ans, session.questions[idx])).length;
   const canSubmit = isAnswered(session.selected, q);
   const progressPct = (answeredCount / session.questions.length) * 100;
   const promptRtl = isArabicDominant(q.prompt);
   const explanationRtl = isArabicDominant(q.explanation);
   const modelAnswerRtl = isArabicDominant(q.modelAnswer);
+  const essayValue = typeof session.selected === 'string' ? session.selected : '';
+  const essayDir = !essayValue.trim() ? 'auto' : isArabicDominant(essayValue) ? 'rtl' : 'ltr';
   const [audioError, setAudioError] = useState(false);
 
   useEffect(() => {
     setAudioError(false);
-  }, [q.id]);
+  }, [q.id, resolvedAudioSrc]);
 
   return (
     <>
@@ -2262,6 +2468,17 @@ function Quiz({
             )}
           </div>
           <div className="focus-topbar-right">
+            {onToggleTheme && (
+              <button
+                type="button"
+                className="secondary-button small-button theme-toggle-btn"
+                onClick={onToggleTheme}
+                aria-label={theme === 'dark' ? 'Mode terang' : 'Mode malam'}
+                title={theme === 'dark' ? 'Mode terang' : 'Mode malam'}
+              >
+                {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+              </button>
+            )}
             <div className="progress-line" aria-hidden="true">
               <span style={{ width: `${progressPct}%` }} />
             </div>
@@ -2295,6 +2512,11 @@ function Quiz({
                   <Volume2 size={13} /> PG Audio
                 </span>
               )}
+              {q.type === 'audio_response' && (
+                <span className="pill-badge tone-warning">
+                  <Mic size={13} /> Jawab Audio
+                </span>
+              )}
               {q.type === 'essay' && (
                 <span className="pill-badge tone-warning">
                   <PenLine size={13} /> Essay
@@ -2314,47 +2536,84 @@ function Quiz({
               </div>
             )}
 
-            {isAudio && (
+            {hasPromptAudio && (
               <div className="audio-card">
                 <div className="audio-card-head">
                   <span className="audio-card-label">
                     <Volume2 size={16} aria-hidden="true" />
-                    Rekaman Soal &amp; Pilihan (A–D)
+                    {isAudioResponse ? 'Rekaman Soal Audio' : 'Rekaman Soal & Pilihan (A–D)'}
                   </span>
-                  <span className="muted">Putar audio lalu pilih A, B, C, atau D</span>
+                  <span className="muted">
+                    {isAudioResponse
+                      ? 'Dengarkan soal lalu rekam jawaban suaramu'
+                      : 'Putar audio lalu pilih A, B, C, atau D'}
+                  </span>
                 </div>
-                <audio
-                  key={q.id}
-                  className="audio-player"
-                  controls
-                  preload="none"
-                  src={`/api/drive-audio?id=${encodeURIComponent(q.audioDriveId || '')}`}
-                  onError={() => setAudioError(true)}
-                >
-                  Browser kamu tidak mendukung pemutar audio.
-                </audio>
-                {audioError && (
-                  <p className="audio-error" role="alert">
-                    Audio tidak dapat dimuat saat ini. Periksa koneksi lalu coba putar ulang.
-                  </p>
+                {hasAudioSource ? (
+                  <>
+                    <audio
+                      key={q.id}
+                      className="audio-player"
+                      controls
+                      preload="none"
+                      src={resolvedAudioSrc}
+                      onError={() => setAudioError(true)}
+                    >
+                      Browser kamu tidak mendukung pemutar audio.
+                    </audio>
+                    {audioError && (
+                      <p className="audio-error" role="alert">
+                        Audio tidak dapat dimuat saat ini. Periksa koneksi lalu coba putar ulang.
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <div className="audio-script-fallback">
+                    <span className="murajaah-label">Naskah soal audio (file audio belum ditautkan)</span>
+                    {q.audioScript && (
+                      <p className="arabic-copy" dir="rtl">
+                        {q.audioScript}
+                      </p>
+                    )}
+                    {isAudio && Array.isArray(q.optionTranscripts) && q.optionTranscripts.length > 0 && (
+                      <div className="murajaah-option-list">
+                        {q.optionTranscripts.map((transcript, idx) => (
+                          <div key={`${q.id}-fallback-${idx}`} className="murajaah-option">
+                            <span className="option-letter">{String.fromCharCode(65 + idx)}</span>
+                            <span className="arabic-copy" dir="rtl">
+                              {transcript}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
             )}
 
-            {isEssay ? (
+            {isAudioResponse ? (
+              <AudioResponseRecorder
+                key={q.id}
+                questionId={q.id}
+                value={essayValue}
+                submitted={session.submitted}
+                onChange={(ref) => !session.submitted && onAnswer(ref)}
+              />
+            ) : isEssay ? (
               <div className="essay-box">
                 <label className="essay-label" htmlFor={`essay-input-${q.id}`}>
                   Jawaban uraian
                 </label>
                 <textarea
                   id={`essay-input-${q.id}`}
-                  className={`essay-input ${session.submitted ? 'submitted' : ''}`}
-                  dir="rtl"
+                  className={`essay-input ${essayDir === 'ltr' ? 'is-ltr' : ''} ${session.submitted ? 'submitted' : ''}`}
+                  dir={essayDir}
                   rows={5}
-                  value={typeof session.selected === 'string' ? session.selected : ''}
+                  value={essayValue}
                   onChange={(event) => !session.submitted && onAnswer(event.target.value)}
                   readOnly={session.submitted}
-                  placeholder="اُكْتُبْ إِجَابَتَكَ هُنَا…"
+                  placeholder="اُكْتُبْ إِجَابَتَكَ هُنَا… / Ketik jawaban uraianmu di sini…"
                 />
               </div>
             ) : isAudio ? (
@@ -2412,24 +2671,46 @@ function Quiz({
             )}
 
             {session.submitted ? (
-              isEssay ? (
-                <section className="model-answer-card" aria-label="Kunci atau jawaban rujukan">
-                  <div className="model-answer-head">
-                    <span className="feedback-icon model-answer-icon">
-                      <BookOpen size={17} />
-                    </span>
-                    <div>
-                      <b>Kunci / Jawaban Rujukan</b>
-                      <p className="muted">Bandingkan jawabanmu dengan rujukan berikut untuk evaluasi mandiri.</p>
+              isOpenResponse ? (
+                <>
+                  <section className="model-answer-card" aria-label="Kunci atau jawaban rujukan">
+                    <div className="model-answer-head">
+                      <span className="feedback-icon model-answer-icon">
+                        <BookOpen size={17} />
+                      </span>
+                      <div>
+                        <b>Kunci / Jawaban Rujukan</b>
+                        <p className="muted">
+                          {isAudioResponse
+                            ? 'Bandingkan rekaman jawabanmu dengan rujukan berikut untuk evaluasi mandiri.'
+                            : 'Bandingkan jawabanmu dengan rujukan berikut untuk evaluasi mandiri.'}
+                        </p>
+                      </div>
                     </div>
-                  </div>
-                  <div
-                    className={`model-answer-body ${modelAnswerRtl ? 'arabic-copy' : ''}`}
-                    dir={modelAnswerRtl ? 'rtl' : 'ltr'}
-                  >
-                    {q.modelAnswer}
-                  </div>
-                </section>
+                    <div
+                      className={`model-answer-body ${modelAnswerRtl ? 'arabic-copy' : ''}`}
+                      dir={modelAnswerRtl ? 'rtl' : 'ltr'}
+                    >
+                      {q.modelAnswer}
+                    </div>
+                  </section>
+                  {isAudioResponse && hasAudioSource && q.audioScript && (
+                    <section className="murajaah-card" aria-label="Transkrip muraja'ah">
+                      <div className="murajaah-header">
+                        <p className="eyebrow">
+                          <BookOpen size={13} /> TRANSKRIP MURAJA'AH
+                        </p>
+                        <span className="muted">Naskah rekaman soal</span>
+                      </div>
+                      <div className="murajaah-script">
+                        <span className="murajaah-label">Naskah soal</span>
+                        <p className="arabic-copy" dir="rtl">
+                          {q.audioScript}
+                        </p>
+                      </div>
+                    </section>
+                  )}
+                </>
               ) : (
                 <>
                   <div className={`feedback ${isCorrect ? 'positive' : 'negative'}`}>
@@ -2486,7 +2767,9 @@ function Quiz({
               )
             ) : (
               <p className="answer-hint">
-                {isEssay
+                {isAudioResponse
+                  ? 'Putar soal audio, rekam jawaban suaramu, lalu kirim untuk melihat kunci rujukan.'
+                  : isEssay
                   ? 'Ketik jawaban uraianmu, lalu kirim untuk melihat kunci rujukan.'
                   : isAudio
                   ? 'Putar rekaman audio lalu pilih satu huruf jawaban (A, B, C, atau D).'
@@ -2513,7 +2796,7 @@ function Quiz({
                   <div className="quiz-actions-right">
                     {!session.submitted ? (
                       <button type="button" className="primary-button" disabled={!canSubmit || saving} onClick={onSubmit}>
-                        {session.editing ? 'Simpan jawaban' : isEssay ? 'Kirim jawaban' : 'Periksa jawaban'} <ArrowRight size={16} />
+                        {session.editing ? 'Simpan jawaban' : isOpenResponse ? 'Kirim jawaban' : 'Periksa jawaban'} <ArrowRight size={16} />
                       </button>
                     ) : (
                       <>
@@ -2567,7 +2850,7 @@ function Quiz({
                           </button>
                         )}
                         <button type="button" className="primary-button" disabled={!canSubmit || saving} onClick={onSubmit}>
-                          {session.editing ? 'Simpan jawaban' : isEssay ? 'Kirim jawaban' : 'Periksa jawaban'} <ArrowRight size={16} />
+                          {session.editing ? 'Simpan jawaban' : isOpenResponse ? 'Kirim jawaban' : 'Periksa jawaban'} <ArrowRight size={16} />
                         </button>
                       </>
                     ) : (
@@ -2593,7 +2876,16 @@ function Quiz({
   );
 }
 
-function Result({ session, remainingWrongCount = 0, startingTopicKey = '', onHome, onEditAnswers, onRetry }) {
+function Result({
+  session,
+  remainingWrongCount = 0,
+  startingTopicKey = '',
+  theme = 'light',
+  onToggleTheme,
+  onHome,
+  onEditAnswers,
+  onRetry,
+}) {
   const result = session.result;
   const isReviewWrong = session.sectionId === REVIEW_WRONG_SECTION_ID;
   const mcqTotal = typeof result.mcqTotal === 'number' ? result.mcqTotal : result.total;
@@ -2609,16 +2901,30 @@ function Result({ session, remainingWrongCount = 0, startingTopicKey = '', onHom
       questionIndex,
       answer: session.answers?.[questionIndex] || '',
     }))
-    .filter(({ question }) => isEssayQuestion(question));
+    .filter(({ question }) => isOpenResponseQuestion(question));
+  const hasAudioResponseReviews = essayReviews.some(({ question }) => isAudioResponseQuestion(question));
 
   return (
     <>
       <header className="focus-topbar">
         <div className="focus-topbar-inner">
           <BrandLogo />
-          <button type="button" className="secondary-button small-button" onClick={onHome}>
-            Kembali ke beranda
-          </button>
+          <div className="focus-topbar-right">
+            {onToggleTheme && (
+              <button
+                type="button"
+                className="secondary-button small-button theme-toggle-btn"
+                onClick={onToggleTheme}
+                aria-label={theme === 'dark' ? 'Mode terang' : 'Mode malam'}
+                title={theme === 'dark' ? 'Mode terang' : 'Mode malam'}
+              >
+                {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+              </button>
+            )}
+            <button type="button" className="secondary-button small-button" onClick={onHome}>
+              Kembali ke beranda
+            </button>
+          </div>
         </div>
       </header>
 
@@ -2670,12 +2976,15 @@ function Result({ session, remainingWrongCount = 0, startingTopicKey = '', onHom
                   <PenLine size={18} />
                 </span>
                 <div>
-                  <p className="eyebrow">SOAL ESSAY (EVALUASI MANDIRI)</p>
+                  <p className="eyebrow">
+                    {hasAudioResponseReviews ? 'SOAL URAIAN & JAWAB AUDIO (EVALUASI MANDIRI)' : 'SOAL ESSAY (EVALUASI MANDIRI)'}
+                  </p>
                   <h3>
-                    {essayCompleted} dari {essayTotal} soal essay selesai dikerjakan
+                    {essayCompleted} dari {essayTotal}{' '}
+                    {hasAudioResponseReviews ? 'soal uraian & jawab audio selesai dikerjakan' : 'soal essay selesai dikerjakan'}
                   </h3>
                   <p className="muted">
-                    Soal essay tidak dinilai otomatis. Tinjau perbandingan jawabanmu dengan kunci rujukan di bawah ini.
+                    Soal ini tidak dinilai otomatis. Tinjau perbandingan jawabanmu dengan kunci rujukan di bawah ini.
                   </p>
                 </div>
               </div>
@@ -2685,11 +2994,13 @@ function Result({ session, remainingWrongCount = 0, startingTopicKey = '', onHom
                   {essayReviews.map(({ question, questionIndex, answer }, index) => {
                     const qPromptRtl = isArabicDominant(question.prompt);
                     const modelRtl = isArabicDominant(question.modelAnswer);
+                    const isAudioResp = isAudioResponseQuestion(question);
+                    const audioUrl = isAudioResp && isAudioAnswerRef(answer) ? getAudioAnswerUrl(answer) : '';
                     return (
                       <article key={question.id} className="essay-review-item">
                         <div className="essay-review-meta">
                           <span className="pill-badge tone-warning">
-                            Essay {index + 1} · {question.title}
+                            {isAudioResp ? `Jawab Audio · ${question.title}` : `Essay ${index + 1} · ${question.title}`}
                           </span>
                           {canEdit && (
                             <button
@@ -2712,10 +3023,23 @@ function Result({ session, remainingWrongCount = 0, startingTopicKey = '', onHom
                         )}
                         <div className="essay-review-columns">
                           <div className="essay-review-pane">
-                            <span className="murajaah-label">Jawabanmu</span>
-                            <p className="arabic-copy" dir="rtl">
-                              {answer || '— Tidak diisi —'}
-                            </p>
+                            <span className="murajaah-label">{isAudioResp ? 'Rekaman jawabanmu' : 'Jawabanmu'}</span>
+                            {isAudioResp ? (
+                              audioUrl ? (
+                                <audio className="audio-player" controls preload="metadata" src={audioUrl}>
+                                  Browser kamu tidak mendukung pemutar audio.
+                                </audio>
+                              ) : (
+                                <p>— Tidak diisi —</p>
+                              )
+                            ) : (
+                              <p
+                                className={isArabicDominant(answer) ? 'arabic-copy' : ''}
+                                dir={answer ? (isArabicDominant(answer) ? 'rtl' : 'ltr') : 'ltr'}
+                              >
+                                {answer || '— Tidak diisi —'}
+                              </p>
+                            )}
                           </div>
                           <div className="essay-review-pane is-reference">
                             <span className="murajaah-label">Kunci / Jawaban Rujukan</span>
@@ -2767,4 +3091,8 @@ function Result({ session, remainingWrongCount = 0, startingTopicKey = '', onHom
   );
 }
 
-createRoot(document.getElementById('root')).render(<App />);
+createRoot(document.getElementById('root')).render(
+  <AppErrorBoundary>
+    <App />
+  </AppErrorBoundary>
+);

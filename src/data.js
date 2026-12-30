@@ -1,4 +1,7 @@
 import { THAHARAH_27_30_SECTION_ID, thaharah27_30Questions } from './dataHalaman27_30.js';
+import { THAHARAH_31_35_SECTION_ID, thaharah31_35Questions } from './dataHalaman31_35.js';
+import { THAHARAH_36_40_SECTION_ID, thaharah36_40Questions } from './dataHalaman36_40.js';
+import { THAHARAH_41_45_SECTION_ID, thaharah41_45Questions } from './dataHalaman41_45.js';
 
 const make = (section, topic, number, prompt, options, answer, arabic = '') => ({
   id: `${section}-${String(number).padStart(2, '0')}`,
@@ -110,7 +113,12 @@ const pemahaman = q('pemahaman', 'Pelajaran & Pemahaman', [
 export const questions = [...nahwu, ...shorof, ...pemahaman];
 export const ALL_SECTION_ID = 'halaman-5-24';
 export const THAHARAH_SECTION_ID = 'halaman-25-26';
-export { THAHARAH_27_30_SECTION_ID };
+export {
+  THAHARAH_27_30_SECTION_ID,
+  THAHARAH_31_35_SECTION_ID,
+  THAHARAH_36_40_SECTION_ID,
+  THAHARAH_41_45_SECTION_ID,
+};
 export const REVIEW_WRONG_SECTION_ID = 'ulangi-salah';
 
 const REMOTE_SECTION_ENDPOINTS = {
@@ -123,6 +131,9 @@ export const sections = [
   { id: ALL_SECTION_ID, eyebrow: 'LATIHAN UTAMA', title: 'Latihan halaman 5–24 (Muqoddimah)', description: '90 soal pilihan ganda mencakup Nahwu, Shorof, dan Pelajaran & Pemahaman.', icon: '90', topics: ['Nahwu', 'Shorof', 'Pelajaran & Pemahaman'] },
   { id: THAHARAH_SECTION_ID, eyebrow: 'KITAB ATH-THAHARAH', title: 'Latihan halaman 25–26 (Kitab ath-Thaharah)', description: '22 soal lengkap PG teks Arab, PG audio A–D, dan essay dari Kitab ath-Thaharah.', icon: '22', topics: ['Nahwu', 'Shorof', 'Pelajaran & Pemahaman'], remote: true, expectedCount: 22 },
   { id: THAHARAH_27_30_SECTION_ID, eyebrow: 'KITAB ATH-THAHARAH', title: 'Latihan halaman 27–30 (Kitab ath-Thaharah)', description: '22 soal lengkap PG teks Arab, PG audio A–D, dan essay dari Bab al-Miyah (hal. 27–30).', icon: '22', topics: ['Nahwu', 'Shorof', 'Pelajaran & Pemahaman'], expectedCount: 22 },
+  { id: THAHARAH_31_35_SECTION_ID, eyebrow: 'KITAB ATH-THAHARAH', title: 'Latihan halaman 31–35 (Kitab ath-Thaharah)', description: '22 soal: PG teks Arab, PG audio A–D, jawab audio (rekam suara), dan essay dari Bab al-Miyah (hal. 31–35).', icon: '22', topics: ['Nahwu', 'Shorof', 'Pelajaran & Pemahaman'], expectedCount: 22, hasAudioResponse: true },
+  { id: THAHARAH_36_40_SECTION_ID, eyebrow: 'KITAB ATH-THAHARAH', title: 'Latihan halaman 36–40 (Kitab ath-Thaharah)', description: '22 soal: PG teks Arab, PG audio A–D, jawab audio (rekam suara), dan essay dari Bab al-Miyah (hal. 36–40).', icon: '22', topics: ['Nahwu', 'Shorof', 'Pelajaran & Pemahaman'], expectedCount: 22, hasAudioResponse: true },
+  { id: THAHARAH_41_45_SECTION_ID, eyebrow: 'KITAB ATH-THAHARAH', title: 'Latihan halaman 41–45 (Kitab ath-Thaharah)', description: '22 soal: PG teks Arab, PG audio A–D, jawab audio (rekam suara), dan essay dari Bab al-Miyah (hal. 41–45).', icon: '22', topics: ['Nahwu', 'Shorof', 'Pelajaran & Pemahaman'], expectedCount: 22, hasAudioResponse: true },
   { id: 'nahwu', eyebrow: 'Bagian 01', title: '30 Soal Nahwu', description: 'Latihan i\'rab dan pemahaman struktur bahasa Arab dari halaman 5–24.', icon: 'نحو', topics: ['Nahwu'] },
   { id: 'shorof', eyebrow: 'Bagian 02', title: '30 Soal Shorof', description: 'Latihan akar kata, wazan, bina, dan perubahan bentuk kata.', icon: 'صرف', topics: ['Shorof'] },
   { id: 'pemahaman', eyebrow: 'Bagian 03', title: '30 Soal Pemahaman', description: 'Uji pelajaran, sejarah kitab, dan pemahaman materi Syarh al-Mumti’.', icon: 'علم', topics: ['Pelajaran & Pemahaman'] }
@@ -200,6 +211,9 @@ export async function loadRemoteSection(sectionId, { force = false } = {}) {
 export const getQuestionsForSection = (sectionId) => {
   if (sectionId === ALL_SECTION_ID) return questions;
   if (sectionId === THAHARAH_27_30_SECTION_ID) return thaharah27_30Questions;
+  if (sectionId === THAHARAH_31_35_SECTION_ID) return thaharah31_35Questions;
+  if (sectionId === THAHARAH_36_40_SECTION_ID) return thaharah36_40Questions;
+  if (sectionId === THAHARAH_41_45_SECTION_ID) return thaharah41_45Questions;
   if (remoteSectionCache.has(sectionId)) return remoteSectionCache.get(sectionId).questions;
   return questions.filter((item) => item.section === sectionId);
 };
@@ -219,6 +233,9 @@ export const getQuestionCount = (sectionId) => {
 export const getAllLoadedQuestions = () => [
   ...questions,
   ...thaharah27_30Questions,
+  ...thaharah31_35Questions,
+  ...thaharah36_40Questions,
+  ...thaharah41_45Questions,
   ...Array.from(remoteSectionCache.values()).flatMap((entry) => entry.questions),
 ];
 

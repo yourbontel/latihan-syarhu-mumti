@@ -2398,7 +2398,7 @@
       "blocks": [
         {
           "id": "p534-b1",
-          "type": "syarh",
+          "type": "heading",
           "textAr": "باب الغسل — ٣٣٣",
           "textArHarakat": "بابُ الغُسْلِ — ٣٣٣"
         },
@@ -2707,7 +2707,7 @@
         },
         {
           "id": "p535-b21",
-          "type": "syarh",
+          "type": "heading",
           "textAr": "باب التيمم — ٣٧٣",
           "textArHarakat": "باب التيمم — ٣٧٣"
         },
@@ -3202,7 +3202,7 @@
         },
         {
           "id": "p538-b19",
-          "type": "syarh",
+          "type": "heading",
           "textAr": "باب إزالة النجاسة — ٤١٤",
           "textArHarakat": "باب إزالة النجاسة — ٤١٤"
         },
@@ -3685,7 +3685,7 @@
         },
         {
           "id": "p541-b14",
-          "type": "syarh",
+          "type": "heading",
           "textAr": "باب الحيض — ٤٦٤",
           "textArHarakat": "باب الحيض — ٤٦٤"
         },

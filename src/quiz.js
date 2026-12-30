@@ -1,7 +1,21 @@
 export const isEssayQuestion = (question) => Boolean(question && typeof question === 'object' && question.type === 'essay');
 
+export const isAudioResponseQuestion = (question) =>
+  Boolean(question && typeof question === 'object' && question.type === 'audio_response');
+
+export const isOpenResponseQuestion = (question) => isEssayQuestion(question) || isAudioResponseQuestion(question);
+
+export const isAudioAnswerRef = (value) =>
+  typeof value === 'string' &&
+  /^audio:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.trim());
+
+export const getAudioAnswerUrl = (ref) => {
+  if (!isAudioAnswerRef(ref)) return '';
+  return `/api/audio-answer?id=${encodeURIComponent(ref.trim().slice('audio:'.length))}`;
+};
+
 export const isAnswered = (answer, question) => {
-  if (isEssayQuestion(question)) {
+  if (isOpenResponseQuestion(question)) {
     return typeof answer === 'string' && answer.trim().length > 0;
   }
   return Number.isInteger(answer);
@@ -15,22 +29,22 @@ export function restoreQuizSession(session) {
     return isAnswered(raw, question) ? raw : null;
   });
   if (session.submitted && isAnswered(session.selected, currentQuestion)) {
-    answers[session.index] = isEssayQuestion(currentQuestion) ? session.selected.trim() : session.selected;
+    answers[session.index] = isOpenResponseQuestion(currentQuestion) ? session.selected.trim() : session.selected;
   }
   const selections = questions.map((question, index) => {
     const rawSelection = session.selections?.[index];
-    if (isEssayQuestion(question)) {
+    if (isOpenResponseQuestion(question)) {
       if (typeof rawSelection === 'string') return rawSelection;
       return typeof answers[index] === 'string' ? answers[index] : '';
     }
     return rawSelection !== undefined ? rawSelection : answers[index];
   });
-  if (isEssayQuestion(currentQuestion)) {
+  if (isOpenResponseQuestion(currentQuestion)) {
     if (typeof session.selected === 'string') selections[session.index] = session.selected;
   } else if (isAnswered(session.selected, currentQuestion)) {
     selections[session.index] = session.selected;
   }
-  const selected = selections[session.index] ?? (isEssayQuestion(currentQuestion) ? '' : null);
+  const selected = selections[session.index] ?? (isOpenResponseQuestion(currentQuestion) ? '' : null);
   return {
     ...session,
     answers,
@@ -51,7 +65,7 @@ export function selectQuizAnswer(session, value) {
 export function submitQuizAnswer(session) {
   const question = session.questions[session.index];
   if (!isAnswered(session.selected, question) || session.submitted) return session;
-  const submittedValue = isEssayQuestion(question) ? session.selected.trim() : session.selected;
+  const submittedValue = isOpenResponseQuestion(question) ? session.selected.trim() : session.selected;
   const answers = [...session.answers];
   answers[session.index] = submittedValue;
   const selections = [...session.selections];
@@ -80,7 +94,7 @@ export function cancelEditQuizAnswer(session) {
   const question = session.questions[session.index];
   const existing = session.answers[session.index];
   const selections = [...session.selections];
-  selections[session.index] = existing ?? (isEssayQuestion(question) ? '' : null);
+  selections[session.index] = existing ?? (isOpenResponseQuestion(question) ? '' : null);
   return {
     ...session,
     selections,
@@ -96,10 +110,10 @@ export function goToQuestion(session, index) {
   if (session.editing) {
     const prevQuestion = session.questions[session.index];
     selections = [...session.selections];
-    selections[session.index] = session.answers[session.index] ?? (isEssayQuestion(prevQuestion) ? '' : null);
+    selections[session.index] = session.answers[session.index] ?? (isOpenResponseQuestion(prevQuestion) ? '' : null);
   }
   const question = session.questions[index];
-  const selected = selections[index] ?? (isEssayQuestion(question) ? '' : null);
+  const selected = selections[index] ?? (isOpenResponseQuestion(question) ? '' : null);
   return {
     ...session,
     selections,
@@ -129,10 +143,10 @@ export function buildQuizResult({
 }) {
   const mcqEntries = questions
     .map((question, index) => ({ question, index, answer: answers[index] }))
-    .filter(({ question }) => !isEssayQuestion(question));
+    .filter(({ question }) => !isOpenResponseQuestion(question));
   const essayEntries = questions
     .map((question, index) => ({ question, index, answer: answers[index] }))
-    .filter(({ question }) => isEssayQuestion(question));
+    .filter(({ question }) => isOpenResponseQuestion(question));
 
   const mcqTotal = mcqEntries.length;
   const mcqCorrect = mcqEntries.filter(({ question, answer }) => answer === question.answer).length;
@@ -144,10 +158,10 @@ export function buildQuizResult({
     .map(({ question }) => question.id);
 
   const items = questions.map((question, index) => {
-    if (isEssayQuestion(question)) {
+    if (isOpenResponseQuestion(question)) {
       return {
         id: question.id,
-        type: 'essay',
+        type: isAudioResponseQuestion(question) ? 'audio_response' : 'essay',
         selected: typeof answers[index] === 'string' ? answers[index] : '',
         correct: null,
       };
@@ -187,7 +201,7 @@ export function buildSessionFromResult(savedResult, questionPool, initialIndex =
 
   const questions = matched.map(({ question }) => question);
   const answers = matched.map(({ item, question }) => {
-    if (isEssayQuestion(question)) {
+    if (isOpenResponseQuestion(question)) {
       return typeof item.selected === 'string' ? item.selected : '';
     }
     return Number.isInteger(item.selected) ? item.selected : null;

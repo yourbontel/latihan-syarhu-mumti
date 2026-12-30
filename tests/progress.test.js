@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import handler, { emptyProgress, mutateProgress, normalizePgConnectionString, validateKitabStrokes } from '../server/handler.js';
+import handler, {
+  emptyProgress,
+  mutateProgress,
+  normalizePgConnectionString,
+  resetAuthRateLimits,
+  validateKitabStrokes,
+} from '../server/handler.js';
 
 const draft = { sectionId: 'all', topic: 'Nahwu', questions: [{ id: 'q1', answer: 0 }], index: 0, answers: [], selected: 0, submitted: true };
 test('draft preserves question order, selection, and submission for resume', () => {
@@ -250,4 +256,103 @@ test('validateKitabStrokes accepts valid pen/highlighter strokes and rejects mal
   assert.throws(() => validateKitabStrokes([{ id: 's1', tool: 'brush', color: '#000000', size: 2, points: [[0.1, 0.1]] }]), { status: 400 });
   assert.throws(() => validateKitabStrokes([{ id: 's1', tool: 'pen', color: 'red', size: 2, points: [[0.1, 0.1]] }]), { status: 400 });
   assert.throws(() => validateKitabStrokes([{ id: 's1', tool: 'pen', color: '#000000', size: 2, points: [[2.5, 0.1]] }]), { status: 400 });
+});
+
+test('mutateProgress strips arbitrary JSONB properties and rejects React-crashing objects in draft questions', () => {
+  const dirtyDraft = {
+    ...draft,
+    extraRootBlob: 'x'.repeat(5000),
+    questions: [{ id: 'q1', answer: 0, prompt: 'Soal valid', unwhitelistedField: { nested: true } }],
+  };
+  const savedDraft = mutateProgress(emptyProgress(), 'draft', dirtyDraft);
+  assert.equal('extraRootBlob' in savedDraft.drafts[0], false);
+  assert.equal('unwhitelistedField' in savedDraft.drafts[0].questions[0], false);
+  assert.equal(savedDraft.drafts[0].questions[0].prompt, 'Soal valid');
+
+  // Null question element or object inside prompt must be rejected with 400
+  assert.throws(
+    () => mutateProgress(emptyProgress(), 'draft', { ...draft, questions: [null] }),
+    { status: 400 }
+  );
+  assert.throws(
+    () =>
+      mutateProgress(emptyProgress(), 'draft', {
+        ...draft,
+        questions: [{ id: 'q1', prompt: { crashReact: true } }],
+      }),
+    { status: 400 }
+  );
+
+  // Dirty session extra properties are stripped
+  const dirtySession = {
+    id: 42,
+    section: 'all',
+    topic: 'Nahwu',
+    total: 1,
+    correct: 1,
+    wrongIds: [],
+    injectedGarbage: 'harus-dibuang',
+    items: [{ id: 'q1', selected: 0, correct: true, extraItemField: 123 }],
+  };
+  const savedSession = mutateProgress(emptyProgress(), 'session', dirtySession);
+  assert.equal('injectedGarbage' in savedSession.sessions[0], false);
+  assert.equal('extraItemField' in savedSession.sessions[0].items[0], false);
+});
+
+test('POST endpoints enforce CSRF Sec-Fetch-Site/Referer, JSON Content-Type, single-range audio, and auth rate limits', async () => {
+  resetAuthRateLimits();
+  const server = createServer(handler);
+  try {
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+
+    // Cross-site Sec-Fetch-Site rejected with 403
+    const crossSiteRes = await fetch(`${base}/api/auth`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'cross-site' },
+      body: JSON.stringify({ action: 'logout' }),
+    });
+    assert.equal(crossSiteRes.status, 403);
+
+    // Cross-origin Referer without Origin rejected with 403
+    const badRefererRes = await fetch(`${base}/api/auth`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Referer: 'https://attacker.example/csrf.html' },
+      body: JSON.stringify({ action: 'logout' }),
+    });
+    assert.equal(badRefererRes.status, 403);
+
+    // Form-urlencoded Content-Type rejected with 415
+    const formPostRes = await fetch(`${base}/api/auth`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'action=logout',
+    });
+    assert.equal(formPostRes.status, 415);
+
+    // Multi-range audio request rejected with 416 before hitting upstream
+    const multiRangeRes = await fetch(`${base}/api/drive-audio?id=1F5QA2SmdwodLBAowMb9FTm3DzvRnUf8t`, {
+      headers: { Range: 'bytes=0-1,2-3,4-5' },
+    });
+    assert.equal(multiRangeRes.status, 416);
+
+    // Auth rate limiter returns 429 + Retry-After after burst threshold
+    let lastStatus = 0;
+    let retryAfter = null;
+    for (let i = 0; i < 22; i += 1) {
+      const r = await fetch(`${base}/api/auth`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '203.0.113.77' },
+        body: JSON.stringify({ action: 'login', email: 'bad-email', password: '123' }),
+      });
+      lastStatus = r.status;
+      retryAfter = r.headers.get('retry-after');
+      if (lastStatus === 429) break;
+    }
+    assert.equal(lastStatus, 429);
+    assert.ok(Number(retryAfter) >= 1);
+  } finally {
+    resetAuthRateLimits();
+    await new Promise((resolve) => server.close(resolve));
+  }
 });

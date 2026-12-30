@@ -17,6 +17,7 @@ import {
   List,
   LoaderCircle,
   Minus,
+  Moon,
   NotebookPen,
   PenTool,
   Plus,
@@ -24,7 +25,9 @@ import {
   RotateCcw,
   Search,
   Sparkles,
+  Sun,
   Trash2,
+  Type,
   Undo2,
   Volume2,
   X,
@@ -88,7 +91,7 @@ function saveJsonStorage(key, value) {
   }
 }
 
-export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
+export default function KitabLibrary({ user, theme = 'light', onToggleTheme, onBack, onOpenQuizSection }) {
   const [manifest, setManifest] = useState(null);
   const [manifestError, setManifestError] = useState('');
   const [loadingManifest, setLoadingManifest] = useState(true);
@@ -113,10 +116,31 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
   const [pageIdx, setPageIdx] = useState(0);
   const [jumpInput, setJumpInput] = useState('');
 
-  // Reader preferences
-  const [fontSize, setFontSize] = useState(22);
-  const [showHarakat, setShowHarakat] = useState(true);
+  // Reader preferences (persisted locally)
+  const [fontSize, setFontSize] = useState(() => {
+    const saved = Number(loadJsonStorage(`${STORAGE_PREFIX}_fontsize`, 22));
+    return Number.isFinite(saved) ? Math.max(16, Math.min(32, saved)) : 22;
+  });
+  const [readerFont, setReaderFont] = useState(() => {
+    const saved = loadJsonStorage(`${STORAGE_PREFIX}_reader_font`, 'naskh');
+    return saved === 'sans' ? 'sans' : 'naskh';
+  });
+  const [showHarakat, setShowHarakat] = useState(() =>
+    Boolean(loadJsonStorage(`${STORAGE_PREFIX}_harakat`, true))
+  );
   const [activePanel, setActivePanel] = useState('none'); // 'none' | 'toc' | 'study'
+
+  useEffect(() => {
+    saveJsonStorage(`${STORAGE_PREFIX}_fontsize`, fontSize);
+  }, [fontSize]);
+
+  useEffect(() => {
+    saveJsonStorage(`${STORAGE_PREFIX}_reader_font`, readerFont);
+  }, [readerFont]);
+
+  useEffect(() => {
+    saveJsonStorage(`${STORAGE_PREFIX}_harakat`, showHarakat);
+  }, [showHarakat]);
 
   // Stylus / Ink annotation state (per student, per page)
   const [inkMode, setInkMode] = useState(false);
@@ -131,7 +155,12 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
   const [redoStack, setRedoStack] = useState([]);
   const [inkSyncState, setInkSyncState] = useState('idle'); // 'idle' | 'saving' | 'saved' | 'local'
   const inkSyncTimerRef = useRef(null);
+  const pendingInkSaveRef = useRef(null);
   const activePageKeyRef = useRef('');
+  const latestUserRef = useRef(user);
+  const latestUserKeyRef = useRef(userKey);
+  latestUserRef.current = user;
+  latestUserKeyRef.current = userKey;
 
   const [bookmarks, setBookmarks] = useState(() => loadJsonStorage(bookmarksKey, []));
   const [notesByPage, setNotesByPage] = useState(() => loadJsonStorage(notesKey, {}));
@@ -283,13 +312,36 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
     }
   }, [subView, currentPage?.pageNumber, activeChapterMeta?.id, lastReadKey]);
 
-  // Load per-student ink annotations (IndexedDB instant + server sync)
-  useEffect(() => {
-    activePageKeyRef.current = pageKey;
+  const flushPendingInkSave = () => {
     if (inkSyncTimerRef.current) {
       clearTimeout(inkSyncTimerRef.current);
       inkSyncTimerRef.current = null;
     }
+    const pending = pendingInkSaveRef.current;
+    pendingInkSaveRef.current = null;
+    if (!pending || !latestUserRef.current) return;
+    const targetUserKey = latestUserKeyRef.current;
+    saveServerAnnotation(pending.pageKey, pending.strokes)
+      .then((saved) => {
+        if (saved?.updatedAt) {
+          saveLocalAnnotation(targetUserKey, pending.pageKey, pending.strokes, saved.updatedAt);
+        }
+      })
+      .catch(() => {
+        // Offline; local timestamp already recorded in IndexedDB
+      });
+  };
+
+  useEffect(() => {
+    return () => {
+      flushPendingInkSave();
+    };
+  }, []);
+
+  // Load per-student ink annotations (IndexedDB instant + server sync)
+  useEffect(() => {
+    flushPendingInkSave();
+    activePageKeyRef.current = pageKey;
     setUndoStack([]);
     setRedoStack([]);
     setInkSyncState('idle');
@@ -312,14 +364,23 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
         const remoteTime = remote.updatedAt ? Date.parse(remote.updatedAt) : 0;
         const localTime = local.updatedAt ? Date.parse(local.updatedAt) : 0;
         const shouldUseRemote =
-          (remoteTime > localTime && (remote.strokes?.length > 0 || localTime > 0)) ||
-          (!local.strokes?.length && remote.strokes?.length > 0);
+          remoteTime > localTime || (localTime === 0 && (remote.strokes?.length || 0) > 0);
         if (shouldUseRemote) {
           setPageStrokes(remote.strokes || []);
-          await saveLocalAnnotation(userKey, pageKey, remote.strokes || [], remote.updatedAt || new Date().toISOString());
-        } else if (local.strokes?.length > 0 && localTime > remoteTime) {
-          // Push newer local offline strokes up to server
-          saveServerAnnotation(pageKey, local.strokes).catch(() => {});
+          if (remote.updatedAt || (remote.strokes?.length || 0) > 0) {
+            await saveLocalAnnotation(
+              userKey,
+              pageKey,
+              remote.strokes || [],
+              remote.updatedAt || new Date().toISOString()
+            );
+          }
+        } else if (localTime > remoteTime) {
+          // Push newer local offline state (including empty [] after clearPage) to server
+          const saved = await saveServerAnnotation(pageKey, local.strokes || []).catch(() => null);
+          if (!cancelled && saved?.updatedAt) {
+            await saveLocalAnnotation(userKey, pageKey, local.strokes || [], saved.updatedAt);
+          }
         }
       } catch {
         // Offline or server unavailable; keep local IndexedDB strokes silently
@@ -340,7 +401,10 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
     }
     setInkSyncState('saving');
     if (inkSyncTimerRef.current) clearTimeout(inkSyncTimerRef.current);
+    pendingInkSaveRef.current = { pageKey: targetPageKey, strokes: nextStrokes };
     inkSyncTimerRef.current = setTimeout(async () => {
+      inkSyncTimerRef.current = null;
+      pendingInkSaveRef.current = null;
       try {
         const saved = await saveServerAnnotation(targetPageKey, nextStrokes);
         if (saved?.updatedAt) {
@@ -461,6 +525,44 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
     }
   };
 
+  // Keyboard shortcuts for reader pagination & ink undo/redo
+  const kbHandlersRef = useRef({ goPrevPage, goNextPage, handleInkUndo, handleInkRedo });
+  kbHandlersRef.current = { goPrevPage, goNextPage, handleInkUndo, handleInkRedo };
+
+  useEffect(() => {
+    if (subView !== 'reader' || typeof window === 'undefined') return undefined;
+    const onKeyDown = (e) => {
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'AUDIO' || e.target?.isContentEditable) {
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && inkMode) {
+        const key = e.key.toLowerCase();
+        if (key === 'z' && !e.shiftKey) {
+          e.preventDefault();
+          kbHandlersRef.current.handleInkUndo();
+          return;
+        }
+        if (key === 'y' || (key === 'z' && e.shiftKey)) {
+          e.preventDefault();
+          kbHandlersRef.current.handleInkRedo();
+          return;
+        }
+      }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          kbHandlersRef.current.goPrevPage();
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          kbHandlersRef.current.goNextPage();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [subView, inkMode]);
+
   if (loadingManifest) {
     return (
       <section className="kitab-page">
@@ -515,27 +617,33 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
           </button>
           <div className="kitab-subtabs" role="tablist" aria-label="Tampilan Pustaka Kitab">
             <button
+              id="kitab-tab-overview"
               type="button"
               role="tab"
               aria-selected={subView === 'overview'}
+              aria-controls="kitab-tabpanel"
               className={`kitab-subtab ${subView === 'overview' ? 'active' : ''}`}
               onClick={() => setSubView('overview')}
             >
               <BookOpen size={15} /> Katalog & Sampul
             </button>
             <button
+              id="kitab-tab-toc"
               type="button"
               role="tab"
               aria-selected={subView === 'toc'}
+              aria-controls="kitab-tabpanel"
               className={`kitab-subtab ${subView === 'toc' ? 'active' : ''}`}
               onClick={() => setSubView('toc')}
             >
               <List size={15} /> Daftar Isi ({totalMapped})
             </button>
             <button
+              id="kitab-tab-reader"
               type="button"
               role="tab"
               aria-selected={subView === 'reader'}
+              aria-controls="kitab-tabpanel"
               className={`kitab-subtab ${subView === 'reader' ? 'active' : ''}`}
               onClick={() => {
                 setSubView('reader');
@@ -548,8 +656,24 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
             </button>
           </div>
         </div>
-        <span className="pill-badge">Jilid 1 · {manifest.totalPages} Halaman</span>
+        <div className="kitab-topbar-right">
+          {onToggleTheme && (
+            <button
+              type="button"
+              className="secondary-button small-button theme-toggle-btn"
+              onClick={onToggleTheme}
+              aria-label={theme === 'dark' ? 'Aktifkan mode terang' : 'Aktifkan mode baca malam'}
+              title={theme === 'dark' ? 'Beralih ke Mode Terang' : 'Beralih ke Mode Baca Malam'}
+            >
+              {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+              <span>{theme === 'dark' ? 'Terang' : 'Malam'}</span>
+            </button>
+          )}
+          <span className="pill-badge">Jilid 1 · {manifest.totalPages} Halaman</span>
+        </div>
       </div>
+
+      <div id="kitab-tabpanel" role="tabpanel" aria-labelledby={`kitab-tab-${subView}`}>
 
       {/* VIEW 1: CATALOG & COVER */}
       {subView === 'overview' && (
@@ -936,6 +1060,15 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
 
               <button
                 type="button"
+                className={`pill-badge kitab-action-pill ${readerFont === 'naskh' ? '' : 'tone-neutral'}`}
+                onClick={() => setReaderFont((f) => (f === 'naskh' ? 'sans' : 'naskh'))}
+                title="Ganti gaya tipografi Arab (Naskh klasik vs Sans modern)"
+              >
+                <Type size={13} /> {readerFont === 'naskh' ? 'Naskh' : 'Modern'}
+              </button>
+
+              <button
+                type="button"
                 className={`pill-badge kitab-action-pill ${showHarakat ? '' : 'tone-neutral'}`}
                 onClick={() => setShowHarakat((v) => !v)}
               >
@@ -1181,7 +1314,11 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
                   <p>{chapterError}</p>
                 </div>
               ) : currentPage ? (
-                <article className={`kitab-paper-card ${inkMode ? 'is-ink-mode' : ''}`}>
+                <article
+                  className={`kitab-paper-card ${readerFont === 'naskh' ? 'is-naskh' : 'is-sans'} ${
+                    inkMode ? 'is-ink-mode' : ''
+                  }`}
+                >
                   <KitabInkOverlay
                     active={inkMode}
                     visible={inkVisible}
@@ -1218,8 +1355,12 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
                     {currentPage.blocks.map((block) => {
                       const arText = showHarakat && block.textArHarakat ? block.textArHarakat : block.textAr;
                       const isMatan = block.type === 'matan';
+                      const isFawaid = block.type === 'fawaid';
                       const isHeading = block.type === 'heading';
                       const isQuote = block.type === 'hadith' || block.type === 'quran';
+                      const bodyLineHeight = readerFont === 'naskh' ? 2.15 : 2.0;
+                      const headingLineHeight = readerFont === 'naskh' ? 1.8 : 1.65;
+                      const effectiveFontSize = readerFont === 'naskh' ? fontSize + 2 : fontSize;
                       return (
                         <div
                           key={block.id}
@@ -1234,13 +1375,22 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
                             </div>
                           )}
 
+                          {isFawaid && (
+                            <div className="kitab-block-label-row">
+                              <span className="pill-badge tone-warning">FAWAID &amp; KAIDAH</span>
+                              <span className="kitab-fawaid-ar-tag" dir="rtl" lang="ar">
+                                فوائد وضوابط
+                              </span>
+                            </div>
+                          )}
+
                           <p
                             className={`kitab-ar-text ${isHeading ? 'is-heading' : ''}`}
                             dir="rtl"
                             lang="ar"
                             style={{
-                              fontSize: isHeading ? `${fontSize + 4}px` : `${fontSize}px`,
-                              lineHeight: isHeading ? 1.65 : 2.0,
+                              fontSize: isHeading ? `${effectiveFontSize + 4}px` : `${effectiveFontSize}px`,
+                              lineHeight: isHeading ? headingLineHeight : bodyLineHeight,
                             }}
                           >
                             {arText}
@@ -1430,7 +1580,14 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
                     <Volume2 size={16} aria-hidden="true" />
                     <strong>Audio Kajian Halaman Ini</strong>
                   </div>
-                  <span className="pill-badge tone-success">Audio Siap Diputar</span>
+                  <audio
+                    controls
+                    preload="none"
+                    className="audio-player"
+                    src={`/api/drive-audio?id=${encodeURIComponent(currentPage.audioRef.driveFileId)}`}
+                  >
+                    Browser kamu tidak mendukung pemutar audio.
+                  </audio>
                 </div>
               )}
               </aside>
@@ -1438,6 +1595,7 @@ export default function KitabLibrary({ user, onBack, onOpenQuizSection }) {
           </div>
         </div>
       )}
+      </div>
     </section>
   );
 }

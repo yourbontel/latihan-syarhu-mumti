@@ -4,6 +4,10 @@ const DB_NAME = 'mumti_kitab_annotations_v1';
 const STORE_NAME = 'pages';
 const memoryFallback = new Map();
 
+export function clearMemoryAnnotationCache() {
+  memoryFallback.clear();
+}
+
 function openAnnotationDb() {
   return new Promise((resolve, reject) => {
     if (typeof window === 'undefined' || !window.indexedDB) {

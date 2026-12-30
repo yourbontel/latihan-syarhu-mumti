@@ -261,19 +261,24 @@ export default function KitabInkOverlay({
       onPointerCancel={finishPointer}
     >
       {visible &&
-        allStrokes.map((s) => (
-          <path
-            key={s.id}
-            d={pointsToSvgPath(s.points, boxSize.width, boxSize.height)}
-            fill="none"
-            stroke={s.color}
-            strokeWidth={computeStrokeWidth(s)}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            opacity={s.opacity ?? (s.tool === 'highlighter' ? 0.36 : 1)}
-            style={s.tool === 'highlighter' ? { mixBlendMode: 'multiply' } : undefined}
-          />
-        ))}
+        allStrokes.map((s) => {
+          const isDefaultInk = s.tool !== 'highlighter' && typeof s.color === 'string' && s.color.toLowerCase() === '#1f2937';
+          return (
+            <path
+              key={s.id}
+              className={`kitab-ink-path ${s.tool === 'highlighter' ? 'is-highlighter' : 'is-pen'} ${
+                isDefaultInk ? 'is-default-ink' : ''
+              }`}
+              d={pointsToSvgPath(s.points, boxSize.width, boxSize.height)}
+              fill="none"
+              stroke={s.color}
+              strokeWidth={computeStrokeWidth(s)}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={s.opacity ?? (s.tool === 'highlighter' ? 0.36 : 1)}
+            />
+          );
+        })}
     </svg>
   );
 }
